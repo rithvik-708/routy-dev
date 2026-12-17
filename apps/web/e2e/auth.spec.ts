@@ -45,12 +45,49 @@ test("first sign-in with a magic link creates the account and lands on onboardin
   await expect(page).toHaveURL(/\/login\?next=%2Fprojects$/);
 });
 
-test("signed-out visitors keep their destination; admins can open /admin", async ({ page }) => {
+test("signed-out visitors keep their destination; admins can open /admin", async ({ page, browser }) => {
+  // A customer org for the admin to manage (DB-10): first sign-in creates it with a trial.
+  const customer = unique("admin-target");
+  const other = await browser.newContext();
+  await signIn(await other.newPage(), customer);
+  await other.close();
+
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin$/);
   await signIn(page, "admin@test.routy.dev", "/login?next=%2Fadmin");
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
+
+  // Find the org by its owner's email; never rely on counts (the local DB keeps every run's orgs).
+  await page.getByRole("searchbox", { name: "Search orgs" }).fill(customer);
+  await page.getByRole("searchbox", { name: "Search orgs" }).press("Enter");
+  const row = page.locator("tr[data-org]").filter({ hasText: customer });
+  await expect(row).toHaveCount(1);
+  await expect(row.locator("td").nth(3)).toHaveText("pro"); // effective plan: trial
+
+  // A past trial end makes the org Free now.
+  await row.getByRole("button", { name: `Manage ${customer}` }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Or end it on").fill("2020-01-01");
+  await dialog.getByRole("button", { name: "Set date" }).click();
+  await expect(page.getByText("Trial end saved.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(row.locator("td").nth(3)).toHaveText("free");
+
+  // Set the paid plan.
+  await row.getByRole("button", { name: `Manage ${customer}` }).click();
+  await dialog.getByLabel("Plan").selectOption("enterprise");
+  await dialog.getByRole("button", { name: "Save plan" }).click();
+  await expect(page.getByText("Plan saved.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(row.locator("td").nth(3)).toHaveText("enterprise");
+  await expect(row.locator("td").nth(4)).toHaveText("enterprise");
+
+  // Founding invite: the link is shown once created.
+  await page.getByLabel("Note").fill("e2e startup");
+  await page.getByRole("button", { name: "Create code" }).click();
+  await expect(page.getByTestId("invite-link")).toHaveText(/\/invite\/[A-Z0-9]{10}$/);
+  await expect(page.getByTestId("founding-used")).toHaveText(/^\d+ of 5 founding places used$/);
 });
 
 test("an off-site next is ignored", async ({ page }) => {
