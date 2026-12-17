@@ -1,0 +1,20 @@
+# next build output of the landing before the monorepo move (origin/main f42d09f), captured 2026-12-17
+▲ Next.js 16.5.1 (Turbopack)
+✓ Running next.config.ts took 84ms
+  Creating an optimized production build ...
+✓ Compiled successfully in 245ms
+  Running TypeScript ...
+  Finished TypeScript in 1013ms ...
+  Collecting page data using 6 workers ...
+  Generating static pages using 6 workers (0/5) ...
+  Generating static pages using 6 workers (1/5) 
+  Generating static pages using 6 workers (2/5) 
+  Generating static pages using 6 workers (3/5) 
+✓ Generating static pages using 6 workers (5/5) in 337ms
+  Finalizing page optimization ...
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /icon.svg
+└ ○ /opengraph-image
+○  (Static)  prerendered as static content

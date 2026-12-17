@@ -1,0 +1,24 @@
+{
+  "name": "routy-cli",
+  "version": "0.0.0",
+  "description": "Set up Routy in your repository.",
+  "type": "module",
+  "bin": {
+    "routy": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
+    "typescript": "6.0.3"
+  }
+}
