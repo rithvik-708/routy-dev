@@ -3,8 +3,10 @@ import { Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ProjectUsageLine } from "@/components/app/ProjectUsageLine";
 import { Button } from "@/components/ui/Button";
 import { getDb } from "@/db/client";
+import { parseUsdInr } from "@/lib/format";
 import { requirePageAccess } from "@/server/access";
 import { listOrgProjects } from "@/server/projects";
 
@@ -16,6 +18,7 @@ export default async function ProjectsPage() {
   const access = await requirePageAccess({ role: "member" }, "/projects");
   const projects = await listOrgProjects(getDb(), access.org.id);
   if (projects.length === 0) redirect("/onboarding");
+  const usdInr = parseUsdInr(process.env.ROUTY_USD_INR);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8">
@@ -40,7 +43,9 @@ export default async function ProjectsPage() {
             >
               <div className="font-heading text-lg font-semibold">{p.name}</div>
               <div className="font-mono text-xs text-muted">{p.slug}</div>
-              {/* Today's requests, spend and the limit chip arrive with DB-2 (C12 #3). */}
+              <div className="mt-4">
+                <ProjectUsageLine projectId={p.id} usdInr={usdInr} />
+              </div>
               <dl className="mt-4 grid grid-cols-3 gap-2 text-xs">
                 {ENVIRONMENTS.map((env) => (
                   <div key={env}>
