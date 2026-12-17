@@ -1,6 +1,7 @@
 import { Bell } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Toaster } from "sonner";
 import { ContractBanner } from "@/components/app/ContractBanner";
 import { ProjectSwitcher } from "@/components/app/ProjectSwitcher";
 import { UserMenu } from "@/components/app/UserMenu";
@@ -48,6 +49,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div id="main" className="flex flex-1 flex-col">
           {children}
         </div>
+        <Toaster theme="system" position="bottom-right" richColors closeButton />
       </div>
     </QueryProvider>
   );

@@ -21,3 +21,23 @@ export function parseUsdInr(raw: string | undefined): number | null {
   const n = Number(raw);
   return raw && Number.isFinite(n) && n > 0 ? n : null;
 }
+
+const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+const dayTime = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Kolkata",
+});
+
+/** "17 Dec 2026", in IST. */
+export function formatDay(iso: string): string {
+  return day.format(new Date(iso));
+}
+
+/** "17 Dec, 2:32 pm", in IST. */
+export function formatDayTime(iso: string): string {
+  return dayTime.format(new Date(iso)).replace(/\b(AM|PM)\b/, (m) => m.toLowerCase());
+}
