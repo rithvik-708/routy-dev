@@ -1,10 +1,10 @@
-import { Bell } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Toaster } from "sonner";
 import { ContractBanner } from "@/components/app/ContractBanner";
 import { ProjectSwitcher } from "@/components/app/ProjectSwitcher";
 import { UserMenu } from "@/components/app/UserMenu";
+import { NotificationBell, UsageAlerts, UsageBanner } from "@/components/app/UsageNotifications";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { LogoMark } from "@/components/ui/Logo";
 import { getDb } from "@/db/client";
@@ -17,6 +17,7 @@ export const metadata: Metadata = { robots: { index: false } };
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const access = await requirePageAccess({ role: "member" }, "/projects");
   const projects = await listOrgProjects(getDb(), access.org.id);
+  const notified = projects.map(({ id, slug, name }) => ({ id, slug, name }));
 
   return (
     <QueryProvider>
@@ -29,23 +30,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <span className="text-line-strong" aria-hidden="true">
               /
             </span>
-            <ProjectSwitcher projects={projects.map(({ slug, name }) => ({ slug, name }))} />
+            <ProjectSwitcher projects={notified} />
             <div className="ml-auto flex items-center gap-1">
-              {/* Usage notifications arrive in DB-5. */}
-              <button
-                type="button"
-                disabled
-                aria-label="Notifications"
-                className="grid size-9 place-items-center rounded-md text-muted disabled:opacity-60"
-              >
-                <Bell className="size-4" />
-              </button>
+              <NotificationBell projects={notified} userId={access.user.id} />
               <UserMenu email={access.user.email} name={access.user.name} />
             </div>
           </div>
         </header>
-        {/* Plan / trial banners (DB-9) render here, above every page. */}
-        <div id="plan-banner">{isAdminEmail(access.user.email) && <ContractBanner />}</div>
+        {/* Plan / trial banners (DB-9) and usage banners (2.9) render here, above every page. */}
+        <div id="plan-banner">
+          {isAdminEmail(access.user.email) && <ContractBanner />}
+          <UsageBanner projects={notified} userId={access.user.id} />
+        </div>
+        <UsageAlerts projects={notified} userId={access.user.id} />
         <div id="main" className="flex flex-1 flex-col">
           {children}
         </div>

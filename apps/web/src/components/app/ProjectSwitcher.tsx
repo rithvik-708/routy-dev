@@ -4,8 +4,22 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { cn } from "@/lib/utils";
+import { LIMIT_CHIP, useProjectUsage } from "./usage";
 
-export function ProjectSwitcher({ projects }: { projects: { slug: string; name: string }[] }) {
+/** The limit-state chip next to the current project's name (2.9). */
+function LimitChip({ projectId }: { projectId: string }) {
+  const { data } = useProjectUsage(projectId);
+  if (!data || data.limit === null || data.state === "ok") return null;
+  const chip = LIMIT_CHIP[data.state];
+  return (
+    <span className={cn("hidden shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium sm:inline", chip.tone)} data-limit-state={data.state}>
+      {chip.label}
+    </span>
+  );
+}
+
+export function ProjectSwitcher({ projects }: { projects: { id: string; slug: string; name: string }[] }) {
   const { slug } = useParams<{ slug?: string }>();
   const current = projects.find((p) => p.slug === slug);
   return (
@@ -14,6 +28,7 @@ export function ProjectSwitcher({ projects }: { projects: { slug: string; name: 
         <span className="truncate">{current?.name ?? "Projects"}</span>
         <ChevronsUpDown className="size-4 shrink-0 text-muted" aria-hidden="true" />
       </Dropdown.Trigger>
+      {current && <LimitChip projectId={current.id} />}
       <Dropdown.Portal>
         <Dropdown.Content
           align="start"

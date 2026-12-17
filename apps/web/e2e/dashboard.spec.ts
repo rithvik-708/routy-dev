@@ -54,6 +54,8 @@ test("the projects page shows today's usage and limit state from the gateway", a
   ] as const) {
     await mockState(id, { state });
     await page.reload();
+    // Exceeded and blocked also open the limit pop-up (DB-5), which hides the page until closed.
+    if (state !== "warning") await page.getByRole("dialog").getByRole("button", { name: "OK" }).click();
     await expect(card.locator(`[data-limit-state="${state}"]`)).toHaveText(label);
   }
 });

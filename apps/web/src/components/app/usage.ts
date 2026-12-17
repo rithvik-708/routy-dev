@@ -2,7 +2,8 @@
 
 import type { Capabilities, Catalogue, KeysUsage, LimitState, Usage } from "@routy/shared";
 import { isCompatibleContract } from "@routy/shared";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import type { Dismissed } from "@/lib/notifications";
 
 export async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { headers: { accept: "application/json" } });
@@ -10,13 +11,25 @@ export async function getJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Today's usage (UTC) for a project, every 30 s while the tab is visible (2.9). */
-export function useProjectUsage(projectId: string) {
-  return useQuery({
-    queryKey: ["usage", projectId],
-    queryFn: () => getJson<Usage>(`/api/projects/${projectId}/usage`),
-    refetchInterval: 30_000,
-  });
+/** C12 #3 plus this user's dismissed limit pop-ups for the day (2.9). */
+export type UsageWithDismissed = Usage & { dismissed?: Dismissed };
+
+const usageQuery = (projectId: string) => ({
+  queryKey: ["usage", projectId],
+  queryFn: () => getJson<UsageWithDismissed>(`/api/projects/${projectId}/usage`),
+  // Every 30 s while the tab is visible (no background polling), and on window focus.
+  refetchInterval: 30_000,
+  refetchOnWindowFocus: true,
+});
+
+/** Today's usage (UTC) for a project (2.9). */
+export function useProjectUsage(projectId: string | undefined) {
+  return useQuery({ ...usageQuery(projectId ?? ""), enabled: Boolean(projectId) });
+}
+
+/** Today's usage for several projects; shares the cache with useProjectUsage. */
+export function useProjectsUsage(projectIds: string[]) {
+  return useQueries({ queries: projectIds.map((id) => usageQuery(id)) });
 }
 
 /** C12 #2 through /api/catalogue (cached on the server). */
