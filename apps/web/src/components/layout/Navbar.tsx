@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Logo } from "@/components/ui/Logo";
+import { SessionNavLink } from "@/components/layout/SessionNavLink";
 import { useActiveSection } from "@/hooks/useActiveSection";
 import { CONTACT_URL, GITHUB_URL, NAV_LINKS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
@@ -70,6 +71,7 @@ export function Navbar() {
           })}
         </ul>
         <div className="ml-auto flex items-center gap-2 md:ml-0">
+          <SessionNavLink />
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
               <GithubIcon /> GitHub
