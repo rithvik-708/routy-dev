@@ -100,3 +100,8 @@ test("the health check is open without signing in", async ({ request }) => {
   expect(health.status()).toBe(200);
   expect(await health.json()).toEqual({ status: "ok" });
 });
+
+test("the daily cron refuses calls without the right secret", async ({ request }) => {
+  expect((await request.post("/api/cron/daily")).status()).toBe(401);
+  expect((await request.post("/api/cron/daily", { headers: { "x-cron-secret": "wrong" } })).status()).toBe(401);
+});

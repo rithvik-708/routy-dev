@@ -1,10 +1,179 @@
 # Deploying Routy Cloud (landing + dashboard)
 
-This file grows milestone by milestone; DB-8 completes it (Dockerfile, Cloud Run, backups, cron).
+One Cloud Run service, `routy-web`, serves the landing, `/pricing`, the legal pages and the dashboard on one origin (`APP_ORIGIN`). The database is Supabase (Postgres + Auth) in Mumbai. The gateway is deployed from `rithvik-708/Routy.io`; only the shared parts are repeated here.
 
-## Supabase Auth (DB-1)
+You (the Emperor) run everything in this file by hand. Nothing here runs in CI. Steps marked **once** are first-deploy only.
+
+Contents: [Before the first deploy](#before-the-first-deploy) · [Supabase](#supabase-once) · [Google Cloud](#google-cloud-once) · [Secrets and env vars](#secrets-and-env-vars) · [Deploy](#deploy-every-release) · [Scheduler jobs and uptime checks](#scheduler-jobs-and-uptime-checks-once) · [Backups](#backups-once) · [Moving the live landing](#moving-the-live-landing) · [Razorpay](#razorpay) · [Publishing the CLI](#publishing-the-cli) · [Cost](#cost)
+
+## Before the first deploy
+
+- **Legal details.** Fill the five values in `apps/web/content/legal.ts` (Decision issue #2) and confirm the refund wording (#3). The Docker build sets `ROUTY_REQUIRE_LEGAL=1` and fails while any `{{PLACEHOLDER}}` is left. That is on purpose: don't remove it.
+- **OAuth apps** for Google and GitHub (issue #6).
+- **Tools:** `gcloud` (logged in, `gcloud auth configure-docker asia-south1-docker.pkg.dev`), Docker, pnpm, and Node 22.
+
+## Supabase (once)
+
+1. Create the project `routy-prod` in **ap-south-1 (Mumbai)** on the **Free** plan (C4.4). Move it to **Pro** in place on the first of these: the first Razorpay payment, the database above 350 MB, any pause, egress above 4 GB in a month, or a customer needing more than the Free-stage instance caps. Then redeploy with `MAX_INSTANCES=2`.
+2. **Bootstrap (C4.1).** In the SQL editor, as `postgres`, run the C4.1 block from `docs/CLOUD_CONTRACT.md`. Generate the two passwords with `openssl rand -hex 24` and put them only into Secret Manager (below).
+3. **Data API:** Project Settings → Data API → remove every schema from "Exposed schemas". The app never uses the Data API.
+4. **Connection strings:** use the **session pooler** (Supavisor, IPv4, port 5432), user `routy_dashboard.<project_ref>`. Check `show max_connections` against C4.1's connection budget (Free: about 38 during a deploy overlap; Pro: about 58).
+5. **Migrations:** run `pnpm db:migrate` against production **before** each deploy that adds files under `apps/web/drizzle/`, never on boot:
+   ```sh
+   DATABASE_URL='postgresql://routy_dashboard.<ref>:<password>@<pooler-host>:5432/postgres' pnpm db:migrate
+   ```
+   It refuses to run as any role other than `routy_dashboard`. Afterwards, `pnpm --filter @routy/web db:check` confirms RLS and the five gateway policies.
+
+### Supabase Auth
 
 - **Providers:** Google and GitHub OAuth (client ids and secrets from issue #6) under Supabase → Authentication → Providers, plus email magic links.
 - **URL configuration:** Site URL = `APP_ORIGIN`. Redirect URLs: `{APP_ORIGIN}/auth/callback`, and `http://127.0.0.1:3000/auth/callback` for local development.
-- **App env:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `NEXT_PUBLIC_APP_ORIGIN` are inlined at build time, so pass them to the build. `ROUTY_ADMIN_EMAILS` and `ROUTY_SUPPORT_EMAIL` are read at runtime.
-- **Email (limitation):** Supabase's built-in SMTP is for testing only. It sends to a few addresses an hour and only to team members, so magic links will not reach real users with it. Until the domain exists and Resend is set up as custom SMTP (Authentication → Emails → SMTP), sign-in for real users works through Google and GitHub only. Locally, every email lands in Mailpit (`http://127.0.0.1:54324`).
+- **Email (limitation):** Supabase's built-in SMTP is for testing only. It sends a few emails an hour and only to the project's team members, so magic links won't reach real users. Once the domain exists, set up Resend as custom SMTP (Authentication → Emails → SMTP; allowed on Free). Until then, sign-in for real users works through Google and GitHub only. Locally, every email lands in Mailpit (`http://127.0.0.1:54324`).
+
+## Google Cloud (once)
+
+```sh
+export PROJECT_ID=<your-project> REGION=asia-south1
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com \
+  cloudscheduler.googleapis.com monitoring.googleapis.com --project $PROJECT_ID
+gcloud artifacts repositories create routy --repository-format docker --location $REGION --project $PROJECT_ID
+# The service's own identity: reads its secrets, nothing else.
+gcloud iam service-accounts create routy-web --display-name "routy-web (Cloud Run)" --project $PROJECT_ID
+```
+
+## Secrets and env vars
+
+**Secrets** go in Secret Manager. Never put them in a file, a flag or a chat. Grant `routy-web@$PROJECT_ID.iam.gserviceaccount.com` the `roles/secretmanager.secretAccessor` role on each one. To create a secret without the value touching your shell history:
+
+```sh
+printf '%s' "$(openssl rand -hex 32)" | gcloud secrets create routy-cron-secret --data-file=- --project $PROJECT_ID
+gcloud secrets add-iam-policy-binding routy-cron-secret --project $PROJECT_ID \
+  --member serviceAccount:routy-web@$PROJECT_ID.iam.gserviceaccount.com --role roles/secretmanager.secretAccessor
+```
+
+| Env var | Secret name | Notes |
+|---|---|---|
+| `DATABASE_URL` | `routy-web-database-url` | `routy_dashboard`, session pooler (C15) |
+| `ROUTY_INTERNAL_TOKEN` | `routy-internal-token` | the same value as the gateway's; `openssl rand -hex 32` |
+| `ROUTY_CREDENTIALS_KEY_V1` (…`_Vn`) | `routy-credentials-key-v1` (…) | the same values as the gateway's; `openssl rand -base64 32`. Keep every version in use (C6) |
+| `CRON_SECRET` | `routy-cron-secret` | `x-cron-secret` for `/api/cron/daily` |
+| `RAZORPAY_KEY_SECRET` | `routy-razorpay-key-secret` | optional until billing (DB-9) |
+| `RAZORPAY_WEBHOOK_SECRET` | `routy-razorpay-webhook-secret` | optional until billing (DB-9) |
+| `RESEND_API_KEY` | `routy-resend-api-key` | optional; emails are skipped without it |
+
+`SUPABASE_SERVICE_ROLE_KEY` is **not used**. Don't create it.
+
+**Build args** are public and inlined by Next.js at build time. `scripts/deploy-cloudrun.sh` passes them to `docker build` and also sets them at runtime:
+
+| Var | Value |
+|---|---|
+| `NEXT_PUBLIC_APP_ORIGIN` | `APP_ORIGIN`, e.g. `https://app.<domain>` (https) |
+| `NEXT_PUBLIC_API_ORIGIN` | the gateway's public origin (https), shown in key snippets |
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | the project's anon (publishable) key |
+
+**Runtime, not secret** (set by the script from your shell):
+
+| Var | Value |
+|---|---|
+| `ROUTY_GATEWAY_INTERNAL_URL` | where the gateway's `/internal/v1` is reachable |
+| `ROUTY_USD_INR` | e.g. `88.0` (display only) |
+| `ROUTY_CREDENTIALS_KEY_CURRENT` | the version new provider keys use (default `1`) |
+| `ROUTY_ADMIN_EMAILS` | comma-separated, may open `/admin` |
+| `ROUTY_SUPPORT_EMAIL` | shown on `/account`; use the same address as `{{SUPPORT_EMAIL}}` |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | `10000`; must match the role's `statement_timeout` (checked at startup) |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_PLAN_ID_LIST`, `RAZORPAY_PLAN_ID_FOUNDING` | optional until billing (DB-9) |
+
+`ROUTY_ALLOW_PRIVATE_UPSTREAMS` is for development only. The app refuses to start with it in production.
+
+## Deploy (every release)
+
+From a clean checkout of `main`:
+
+```sh
+export PROJECT_ID=<project> MAX_INSTANCES=1    # 1 on Supabase Free, 2 on Pro
+export NEXT_PUBLIC_APP_ORIGIN=https://… NEXT_PUBLIC_API_ORIGIN=https://… \
+       NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=… \
+       ROUTY_GATEWAY_INTERNAL_URL=https://… ROUTY_USD_INR=88.0 \
+       ROUTY_ADMIN_EMAILS=you@… ROUTY_SUPPORT_EMAIL=…
+scripts/deploy-cloudrun.sh
+```
+
+The script:
+- builds `apps/web/Dockerfile` (Next.js standalone, non-root user, `PORT=8080`) for linux/amd64;
+- pushes the image to `asia-south1-docker.pkg.dev/$PROJECT_ID/routy/routy-web:<commit>`;
+- deploys `routy-web` in `asia-south1`: min 1 instance (the landing never waits on a cold start), max `MAX_INSTANCES`, 1 vCPU, 512 MiB, concurrency 80, request-based billing, public, run as `routy-web@…`, secrets from Secret Manager.
+
+It asks you to type `deploy` first (`--yes` skips the prompt).
+
+Rollback: `gcloud run services update-traffic routy-web --to-revisions <previous-revision>=100 --region asia-south1`.
+
+## Scheduler jobs and uptime checks (once)
+
+**Daily cron (2.11)** `POST {APP_ORIGIN}/api/cron/daily` at 03:30 UTC (09:00 IST). It deletes device codes expired over a day ago, marks expired CLI tokens and erases credentials of projects deleted over 30 days ago (C14). Billing (DB-9) and emails (DB-11) add their tasks to the same endpoint.
+
+```sh
+gcloud scheduler jobs create http routy-daily --project $PROJECT_ID --location $REGION \
+  --schedule "30 3 * * *" --time-zone "Etc/UTC" --http-method POST \
+  --uri "$NEXT_PUBLIC_APP_ORIGIN/api/cron/daily" \
+  --headers "x-cron-secret=$(gcloud secrets versions access latest --secret routy-cron-secret --project $PROJECT_ID)"
+```
+
+Cloud Scheduler stores the header in the job's configuration, which anyone with viewer access to Cloud Scheduler in the project can read. After rotating `routy-cron-secret`, update the job (`gcloud scheduler jobs update http routy-daily … --update-headers …`) and redeploy.
+
+**Uptime checks:** in Cloud Monitoring → Uptime checks, create two HTTPS checks on the `APP_ORIGIN` host, one for path `/api/health` (expects 200 and `"status":"ok"`) and one for `/` (expects 200). Use a 1-minute interval and send alerts to your email. The gateway's own checks are in its repo.
+
+## Backups (once)
+
+On Supabase Free there are no platform backups (C4.4). After the first deploy, run:
+
+```sh
+PROJECT_ID=<project> scripts/setup-backup.sh
+```
+
+It creates:
+- the private bucket `gs://$PROJECT_ID-routy-backups` (asia-south1, objects deleted after 14 days);
+- the service account `routy-backup`, which can only write to that bucket and read `routy-web-database-url`;
+- the Cloud Run Job `routy-backup`: `scripts/backup-db.sh` runs `pg_dump --schema=control --format=custom` as `routy_dashboard`, gzips it and uploads `control/YYYY-MM-DD.dump.gz`;
+- the Cloud Scheduler job `routy-backup-nightly` at 02:00 IST.
+
+The job never receives a credential key, and the dump holds only hashes and ciphertext. Test it once with `gcloud run jobs execute routy-backup --region $REGION --wait`. Keep the job after the move to Pro, as a second copy.
+
+Restoring: `docs/RESTORE.md`.
+
+## Moving the live landing
+
+> **TODO (#16):** fill in where the landing is deployed today and who controls the DNS. The repo's GitHub homepage is https://routy-dev.vercel.app, and PRs get Vercel preview checks, which points to Vercel, but please confirm in #16.
+
+Fixed until then (spec 2.17):
+- Today's host and the domain's DNS stay untouched until `routy-web` passes the joint acceptance test (C17, #22) and the landing visual test.
+- Then you point the domain at `routy-web` (Cloud Run domain mapping, or a load balancer in front of it). The exact steps get written here once #16 is answered.
+- **Rollback:** point DNS back at today's host.
+
+## Razorpay
+
+Comes with DB-9 (#20; account setup in #19). Two plans in the dashboard:
+- "Routy Pro": monthly, interval 1, ₹14,999 (1499900 paise);
+- "Routy Pro (founding)": monthly, ₹9,999 (999900 paise).
+
+Add the webhook `{APP_ORIGIN}/api/webhooks/razorpay` with a secret and the events `subscription.authenticated, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed, subscription.resumed, subscription.paused, payment.failed`. Use test-mode keys first. Switch to live keys only after a full test-mode run of subscribe → charge → cancel.
+
+## Publishing the CLI
+
+Only you publish (issue #14). The first time, run `npm login`, then:
+
+```sh
+ROUTY_APP_ORIGIN=https://<APP_ORIGIN> ROUTY_API_ORIGIN=https://<API_ORIGIN> pnpm --filter routy-cli build
+cd packages/cli && npm publish --access public
+```
+
+`prepublishOnly` refuses to publish a build without https, non-local origins. Check it with `npx -y routy-cli@latest --version`.
+
+## Cost
+
+One always-on `routy-web` instance (1 vCPU, 512 MiB, min 1) in asia-south1 (Tier 1), with request-based billing. Rates are from the Cloud Run pricing page, read on 18/12/2026:
+- **Idle:** about **US$9.86 a month** (idle min-instance rate $0.0000025 per vCPU-second and per GiB-second: 2,628,000 s × (1 + 0.5) × $0.0000025).
+- **Free tier:** the monthly free tier (180,000 vCPU-seconds, 360,000 GiB-seconds, 2 million requests) brings that down to roughly **$4.6–8.5**, depending on how Google applies it to idle time.
+- **Active time:** billed on top, at $0.000024 per vCPU-second while serving requests.
+
+Check the current figure in the Google Cloud pricing calculator before relying on it. The backup job and the scheduler jobs cost cents a month.
