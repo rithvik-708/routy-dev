@@ -1,0 +1,1 @@
+ALTER TABLE "control"."device_codes" ADD COLUMN "requester_ip" "inet";

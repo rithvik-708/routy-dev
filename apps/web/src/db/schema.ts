@@ -13,6 +13,7 @@ import {
   customType,
   date,
   index,
+  inet,
   integer,
   jsonb,
   numeric,
@@ -299,6 +300,8 @@ export const deviceCodes = control
       /** created_at + 10 minutes */
       expiresAt: tstz("expires_at").notNull(),
       approvedAt: tstz("approved_at"),
+      /** Dashboard-only (migration 0001, DB-6): who started the login, shown on /device. */
+      requesterIp: inet("requester_ip"),
     },
     (t) => [
       check("device_codes_device_code_hash_check", sql`${t.deviceCodeHash} ~ '^[0-9a-f]{64}$'`),

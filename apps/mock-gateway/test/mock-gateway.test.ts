@@ -186,4 +186,23 @@ describe("mock gateway", () => {
     expect((await models("bad-key")).status).toBe(401);
     expect((await models(null)).status).toBe(401);
   });
+  it("serves a tiny /v1 for routy-cli: models and one chat completion, Routy keys only", async () => {
+    const key = `rty_stg_${"a".repeat(32)}`;
+    const models = await call("/v1/models", {}, key);
+    expect(models.status).toBe(200);
+    expect(models.body.data.map((m: { id: string }) => m.id)).toEqual(["auto", "fake/any-model", "openai/gpt-4o-mini"]);
+    expect((await call("/v1/models", {}, "sk-not-routy")).status).toBe(401);
+    expect((await call("/v1/models", {}, TOKEN)).status).toBe(401);
+
+    const res = await fetch(`${base}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fake/any-model", messages: [{ role: "user", content: "Reply with OK" }], max_tokens: 5 }),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-routy-model")).toBe("fake/any-model");
+    expect(res.headers.get("x-routy-environment")).toBe("staging");
+    expect(res.headers.get("x-routy-limit")).toBe("ok");
+    expect(((await res.json()) as any).choices[0].message.content).toBe("OK");
+  });
 });

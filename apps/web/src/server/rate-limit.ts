@@ -30,9 +30,19 @@ export function createRateLimit(max: number, windowMs: number, now: () => number
 
 const HOUR = 60 * 60 * 1000;
 const g = globalThis as unknown as { __routyLimits?: Record<string, RateLimit> };
-g.__routyLimits ??= {
-  keyCreate: createRateLimit(20, HOUR),
-  credentialAdd: createRateLimit(20, HOUR),
+const MINUTE = 60 * 1000;
+g.__routyLimits ??= {};
+g.__routyLimits.keyCreate ??= createRateLimit(20, HOUR);
+g.__routyLimits.credentialAdd ??= createRateLimit(20, HOUR);
+g.__routyLimits.deviceStart ??= createRateLimit(10, MINUTE);
+g.__routyLimits.cliToken ??= createRateLimit(120, MINUTE);
+/**
+ * 20 API keys per user per hour; 20 credential adds/replaces per user per hour (2.6);
+ * device-login starts 10/min per IP and CLI API calls 120/min per token (2.12.2).
+ */
+export const limits = g.__routyLimits as {
+  keyCreate: RateLimit;
+  credentialAdd: RateLimit;
+  deviceStart: RateLimit;
+  cliToken: RateLimit;
 };
-/** 20 API keys per user per hour; 20 credential adds/replaces per user per hour (2.6). */
-export const limits = g.__routyLimits as { keyCreate: RateLimit; credentialAdd: RateLimit };

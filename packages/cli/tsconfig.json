@@ -17,6 +17,10 @@
   },
   "include": [
     "src/**/*.ts",
+    "test/**/*.ts",
     "tsup.config.ts"
+  ],
+  "exclude": [
+    "test/fixtures"
   ]
 }

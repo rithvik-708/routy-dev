@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
+import { CliSessions } from "@/components/app/CliSessions";
 import { Button } from "@/components/ui/Button";
+import { getDb } from "@/db/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requirePageAccess } from "@/server/access";
+import { listCliSessions } from "@/server/cli-auth";
 import { signOut } from "../actions";
 
 export const metadata: Metadata = { title: "Account" };
@@ -14,6 +17,7 @@ export default async function AccountPage() {
   const { data } = (await supabase?.auth.getUser()) ?? { data: null };
   const methods = [...new Set((data?.user?.identities ?? []).map((i) => METHOD_LABEL[i.provider] ?? i.provider))];
   const support = process.env.ROUTY_SUPPORT_EMAIL;
+  const sessions = await listCliSessions(getDb(), user.id);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-5 py-10 sm:px-8">
@@ -23,7 +27,12 @@ export default async function AccountPage() {
         <Row label="Email">{user.email}</Row>
         <Row label="Sign-in methods">{methods.length ? methods.join(", ") : "–"}</Row>
       </dl>
-      {/* CLI sessions (cli_tokens) arrive with DB-6. */}
+      <section className="mt-10 grid gap-3" aria-labelledby="cli-sessions">
+        <h2 id="cli-sessions" className="text-base font-semibold">
+          CLI sessions
+        </h2>
+        <CliSessions sessions={sessions} />
+      </section>
       <form action={signOut} className="mt-8">
         <Button type="submit" variant="secondary" size="sm">
           Sign out
