@@ -1,5 +1,7 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
+import { checkLegalForBuild } from "./src/lib/legal";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -46,4 +48,8 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/** Spec 2.13: a deploy build (ROUTY_REQUIRE_LEGAL=1) fails while a legal placeholder is left. */
+export default function config(phase: string): NextConfig {
+  if (phase === PHASE_PRODUCTION_BUILD) checkLegalForBuild(process.env);
+  return nextConfig;
+}
