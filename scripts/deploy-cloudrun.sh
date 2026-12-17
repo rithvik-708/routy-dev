@@ -70,13 +70,23 @@ for pair in "${OPTIONAL_SECRETS[@]}"; do
   if secret_exists "${pair#*=}"; then secret_flags+=("${pair}:latest"); fi
 done
 
-# '@' separates the env vars because ROUTY_ADMIN_EMAILS contains commas (gcloud's ^@^ syntax).
-env_list="NEXT_PUBLIC_APP_ORIGIN=${NEXT_PUBLIC_APP_ORIGIN}@NEXT_PUBLIC_API_ORIGIN=${NEXT_PUBLIC_API_ORIGIN}"
-env_list+="@NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}@NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}"
-env_list+="@ROUTY_CREDENTIALS_KEY_CURRENT=${ROUTY_CREDENTIALS_KEY_CURRENT}@DATABASE_STATEMENT_TIMEOUT_MS=${DATABASE_STATEMENT_TIMEOUT_MS}"
-for v in "${RUNTIME_VARS[@]}"; do env_list+="@${v}=${!v}"; done
-for v in "${OPTIONAL_VARS[@]}"; do [[ -n "${!v:-}" ]] && env_list+="@${v}=${!v}"; done
-[[ "$env_list" != *"^"* ]] || die "env values must not contain '^'"
+# '|' separates the env vars (gcloud's ^|^ syntax): ROUTY_ADMIN_EMAILS has commas, emails have '@'.
+env_pairs=(
+  "NEXT_PUBLIC_APP_ORIGIN=${NEXT_PUBLIC_APP_ORIGIN}"
+  "NEXT_PUBLIC_API_ORIGIN=${NEXT_PUBLIC_API_ORIGIN}"
+  "NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}"
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}"
+  "ROUTY_CREDENTIALS_KEY_CURRENT=${ROUTY_CREDENTIALS_KEY_CURRENT}"
+  "DATABASE_STATEMENT_TIMEOUT_MS=${DATABASE_STATEMENT_TIMEOUT_MS}"
+)
+for v in "${RUNTIME_VARS[@]}"; do env_pairs+=("${v}=${!v}"); done
+for v in "${OPTIONAL_VARS[@]}"; do
+  if [[ -n "${!v:-}" ]]; then env_pairs+=("${v}=${!v}"); fi
+done
+for pair in "${env_pairs[@]}"; do
+  [[ "$pair" != *"|"* && "$pair" != *"^"* ]] || die "${pair%%=*} must not contain '|' or '^'"
+done
+env_list="$(IFS='|'; echo "${env_pairs[*]}")"
 
 TAG="$(git rev-parse --short=12 HEAD)"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/${SERVICE}:${TAG}"
@@ -113,7 +123,7 @@ gcloud run deploy "$SERVICE" \
   --max-instances "$MAX_INSTANCES" \
   --cpu-throttling \
   --allow-unauthenticated \
-  --set-env-vars "^@^${env_list}" \
+  --set-env-vars "^|^${env_list}" \
   --set-secrets "$(IFS=,; echo "${secret_flags[*]}")"
 
 echo "Deployed ${IMAGE}. Check ${NEXT_PUBLIC_APP_ORIGIN}/api/health and ${NEXT_PUBLIC_APP_ORIGIN}/."

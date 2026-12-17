@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { Db } from "@/db/types";
+import type { Db, DbOrTx } from "@/db/types";
+import { notifyControl } from "./notify";
 
 /**
  * The daily cron (spec 2.11), called by Cloud Scheduler at 03:30 UTC with `x-cron-secret`.
@@ -32,21 +33,43 @@ export async function runDailyMaintenance(db: Db): Promise<MaintenanceResult> {
   );
 
   // C14: credentials of projects deleted more than 30 days ago (disabled at deletion): overwrite
-  // the ciphertext with zero bytes, commit, then delete the rows.
+  // the ciphertext with zero bytes, commit, then delete the rows. Each committed change notifies
+  // `credential_changed` for its project (C13).
   const due = sql`
     status = 'disabled' and project_id in (
       select id from control.projects where deleted_at is not null and deleted_at < now() - interval '30 days')`;
-  await db.execute(sql`
-    update control.provider_credentials
-       set ciphertext = decode(repeat('00', octet_length(ciphertext)), 'hex'),
-           auth_tag = decode(repeat('00', 16), 'hex'),
-           updated_at = now()
-     where ${due}`);
-  const erased = await db.execute(sql`delete from control.provider_credentials where ${due}`);
+  const notifyProjects = async (tx: DbOrTx, rows: Iterable<{ project_id: string; org_id: string }>) => {
+    const seen = new Set<string>();
+    for (const r of rows) {
+      if (seen.has(r.project_id)) continue;
+      seen.add(r.project_id);
+      await notifyControl(tx, { type: "credential_changed", org_id: r.org_id, project_id: r.project_id });
+    }
+  };
+  await db.transaction(async (tx) => {
+    const rows = await tx.execute<{ project_id: string; org_id: string }>(sql`
+      update control.provider_credentials c
+         set ciphertext = decode(repeat('00', octet_length(c.ciphertext)), 'hex'),
+             auth_tag = decode(repeat('00', 16), 'hex'),
+             updated_at = now()
+        from control.projects p
+       where p.id = c.project_id and ${due}
+   returning c.project_id, p.org_id`);
+    await notifyProjects(tx, rows);
+  });
+  const erased = await db.transaction(async (tx) => {
+    const rows = await tx.execute<{ project_id: string; org_id: string }>(sql`
+      delete from control.provider_credentials c
+       using control.projects p
+       where p.id = c.project_id and ${due}
+   returning c.project_id, p.org_id`);
+    await notifyProjects(tx, rows);
+    return rows.length;
+  });
 
   return {
     device_codes_deleted: devices.count ?? 0,
     cli_tokens_marked: tokens.count ?? 0,
-    credentials_erased: erased.count ?? 0,
+    credentials_erased: erased,
   };
 }

@@ -16,7 +16,7 @@ Use a Postgres 17 client (`pg_restore` at least the dump's version). The command
    gcloud storage cp gs://$PROJECT_ID-routy-backups/control/2027-01-05.dump.gz .
    gunzip 2027-01-05.dump.gz            # → 2027-01-05.dump
    ```
-2. **Make the target.** For a fresh Supabase project (ap-south-1), follow `docs/DEPLOY.md` § Supabase: run the C4.1 bootstrap (`docs/CLOUD_CONTRACT.md`) as `postgres` in the SQL editor with **new** passwords, and empty the Data API's exposed schemas. To restore into the existing project instead, first rename the damaged schema (`alter schema control rename to control_broken;` as `postgres`), then run the C4.1 statements from `create schema control …` through `revoke all …` again.
+2. **Make the target.** For a fresh Supabase project (ap-south-1), follow `docs/DEPLOY.md` § Supabase: run the C4.1 bootstrap (`docs/CLOUD_CONTRACT.md`) as `postgres` in the SQL editor with **new** passwords, and empty the Data API's exposed schemas. To restore into the existing project instead (not tested), first rename the damaged schema (`alter schema control rename to control_broken;` as `postgres`), then run only C4.1's `control` statements again: `create schema control authorization routy_dashboard;`, `grant usage on schema control to routy_gateway;`, the `alter default privileges … in schema control …` line, and `revoke all on schema control from public, anon, authenticated;`. The other schemas and roles already exist.
 3. **Restore everything except the schema itself.** C4.1 already created `control` with its grants:
    ```sh
    pg_restore --list 2027-01-05.dump | grep -v ' SCHEMA - control ' > restore.list

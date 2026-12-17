@@ -28,18 +28,23 @@ describe("cron secret", () => {
 
 describe.skipIf(!URL_)("daily maintenance (database)", () => {
   let client: postgres.Sql;
+  let listener: postgres.Sql;
   let db: Db;
+  const notices: Record<string, unknown>[] = [];
   const orgIds: string[] = [];
   const userIds: string[] = [];
 
   beforeAll(async () => {
     client = postgres(URL_!, { max: 2, onnotice: () => {} });
+    listener = postgres(URL_!, { max: 1, onnotice: () => {} });
     db = drizzle(client, { schema });
+    await listener.listen("routy_control", (payload) => notices.push(JSON.parse(payload)));
   });
 
   afterAll(async () => {
     if (orgIds.length) await db.delete(schema.orgs).where(inArray(schema.orgs.id, orgIds));
     if (userIds.length) await db.delete(schema.users).where(inArray(schema.users.id, userIds));
+    await listener?.end();
     await client?.end();
   });
 
@@ -98,6 +103,15 @@ describe.skipIf(!URL_)("daily maintenance (database)", () => {
 
     expect(await db.$count(schema.providerCredentials, eq(schema.providerCredentials.projectId, old.id))).toBe(0);
     expect(await db.$count(schema.providerCredentials, eq(schema.providerCredentials.projectId, recent.id))).toBe(1);
+
+    // C13: the overwrite and the delete each notify credential_changed for the project.
+    const changed = (id: string) => notices.filter((m) => m.project_id === id && m.type === "credential_changed");
+    for (let i = 0; i < 50 && changed(old.id).length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(changed(old.id)).toEqual([
+      { v: 1, type: "credential_changed", org_id: orgId, project_id: old.id },
+      { v: 1, type: "credential_changed", org_id: orgId, project_id: old.id },
+    ]);
+    expect(changed(recent.id)).toEqual([]);
 
     // Idempotent: a second run finds nothing of ours left to do.
     await runDailyMaintenance(db);
