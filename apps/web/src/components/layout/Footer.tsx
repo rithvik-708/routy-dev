@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { SectionLink } from "@/components/layout/SectionLink";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { LogoMark } from "@/components/ui/Logo";
 import { Container } from "@/components/ui/Section";
@@ -12,10 +14,20 @@ const MORE = [
   { href: "#faq", label: "FAQ" },
 ];
 
+/** Spec 2.13: every public page links to /pricing and the five legal and contact pages. */
+const LEGAL = [
+  { href: "/pricing", label: "Pricing" },
+  { href: "/legal/terms", label: "Terms" },
+  { href: "/legal/privacy", label: "Privacy" },
+  { href: "/legal/refunds", label: "Refunds & cancellation" },
+  { href: "/legal/delivery", label: "Delivery" },
+  { href: "/contact", label: "Contact" },
+];
+
 export function Footer() {
   return (
     <footer className="border-t border-line bg-black">
-      <Container className="grid grid-cols-1 gap-12 py-16 md:grid-cols-[1.4fr_1fr_1fr]">
+      <Container className="grid grid-cols-1 gap-12 py-16 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div className="max-w-sm">
           <div className="flex items-center gap-2.5">
             <LogoMark />
@@ -44,9 +56,9 @@ export function Footer() {
           <ul className="mt-4 space-y-2.5">
             {NAV_LINKS.map((l) => (
               <li key={l.href}>
-                <a href={l.href} className="text-sm text-paper/80 transition-colors hover:text-sage">
+                <SectionLink href={l.href} className="text-sm text-paper/80 transition-colors hover:text-sage">
                   {l.label}
-                </a>
+                </SectionLink>
               </li>
             ))}
           </ul>
@@ -56,9 +68,9 @@ export function Footer() {
           <ul className="mt-4 space-y-2.5">
             {MORE.map((l) => (
               <li key={l.href}>
-                <a href={l.href} className="text-sm text-paper/80 transition-colors hover:text-sage">
+                <SectionLink href={l.href} className="text-sm text-paper/80 transition-colors hover:text-sage">
                   {l.label}
-                </a>
+                </SectionLink>
               </li>
             ))}
             <li>
@@ -66,6 +78,18 @@ export function Footer() {
                 Report an issue ↗
               </a>
             </li>
+          </ul>
+        </nav>
+        <nav aria-label="Footer: company">
+          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">Company</p>
+          <ul className="mt-4 space-y-2.5">
+            {LEGAL.map((l) => (
+              <li key={l.href}>
+                <Link href={l.href} prefetch={false} className="text-sm text-paper/80 transition-colors hover:text-sage">
+                  {l.label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </nav>
       </Container>

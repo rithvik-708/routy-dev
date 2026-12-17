@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Logo } from "@/components/ui/Logo";
+import { useSectionHref } from "@/components/layout/SectionLink";
 import { SessionNavLink } from "@/components/layout/SessionNavLink";
 import { useActiveSection } from "@/hooks/useActiveSection";
 import { CONTACT_URL, GITHUB_URL, NAV_LINKS } from "@/lib/constants";
@@ -18,6 +19,7 @@ export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const active = useActiveSection(SECTION_IDS);
+  const toHref = useSectionHref();
 
   useMotionValueEvent(scrollY, "change", (y) => setScrolled(y > 12));
 
@@ -50,7 +52,7 @@ export function Navbar() {
             return (
               <li key={l.href}>
                 <a
-                  href={l.href}
+                  href={toHref(l.href)}
                   aria-current={isActive ? "true" : undefined}
                   className={cn(
                     "relative block rounded-md px-3.5 py-2 text-sm font-medium transition-colors",
@@ -127,7 +129,7 @@ export function Navbar() {
                   variants={{ hidden: { opacity: 0, x: -8 }, show: { opacity: 1, x: 0 } }}
                 >
                   <a
-                    href={l.href}
+                    href={toHref(l.href)}
                     onClick={() => setOpen(false)}
                     className="flex items-center justify-between border-b border-line py-3.5 font-heading text-lg font-semibold text-paper"
                   >
