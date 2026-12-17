@@ -3,7 +3,7 @@ import { GithubIcon } from "@/components/ui/GithubIcon";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/ui/Reveal";
 import { Container } from "@/components/ui/Section";
-import { GITHUB_URL } from "@/lib/constants";
+import { AUDIT_OFFER, CONTACT_URL, GITHUB_URL } from "@/lib/constants";
 
 /** Background: slow-flowing routes fanning out from a single node. */
 function RoutesBackdrop() {
@@ -42,22 +42,22 @@ export function FinalCTA() {
       <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 h-80 w-[700px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse,rgba(41,131,94,0.28),transparent_65%)]" />
       <Container className="relative text-center">
         <Reveal>
-          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-sage">Open source · Early beta</p>
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-sage">Early beta · Founding price until {AUDIT_OFFER.foundingDeadline}</p>
           <h2 id="cta-heading" className="mx-auto mt-6 max-w-3xl text-[clamp(2.25rem,5.6vw,4.25rem)] font-extrabold leading-[1.02] tracking-[-0.045em] text-paper">
-            Give your agents a smarter way to think.
+            Find out what your LLM bill should be.
           </h2>
           <p className="mx-auto mt-6 max-w-xl text-lg text-muted">
-            One endpoint. Multiple models. Decisions you can understand.
+            A fixed-price audit on your own traffic. Routing only where it holds up.
           </p>
           <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild variant="primary" size="lg">
-              <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-                <GithubIcon /> Explore on GitHub
+              <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer">
+                Book an audit <ArrowRight className="transition-transform group-hover/btn:translate-x-0.5" />
               </a>
             </Button>
             <Button asChild variant="secondary" size="lg">
-              <a href="#quickstart">
-                Get started <ArrowRight className="transition-transform group-hover/btn:translate-x-0.5" />
+              <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
+                <GithubIcon /> Explore on GitHub
               </a>
             </Button>
           </div>

@@ -10,9 +10,9 @@ const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope", weight
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans" });
 const dmMono = DM_Mono({ subsets: ["latin"], variable: "--font-dm-mono", weight: ["400", "500"] });
 
-const title = "Routy: one endpoint, the right model, every time";
+const title = "Routy: cut your LLM bill, keep the quality";
 const description =
-  "Routy is an open-source, OpenAI-compatible LLM inference gateway with deterministic, session-aware routing that keeps multi-turn agent sessions on track.";
+  "Routy shows where your LLM spend goes and which requests a cheaper model can handle at the same quality, measured on your own traffic. Then it routes those requests for you.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -20,15 +20,17 @@ export const metadata: Metadata = {
   description,
   applicationName: "Routy",
   keywords: [
+    "LLM cost",
+    "LLM spend audit",
     "LLM gateway",
     "LLM routing",
     "inference gateway",
     "OpenAI compatible",
     "model routing",
     "session affinity",
-    "coding agents",
-    "NVIDIA NIM",
-    "open source",
+    "AI startups India",
+    "Anthropic",
+    "prompt caching",
   ],
   authors: [{ name: "Routy contributors", url: GITHUB_URL }],
   openGraph: {

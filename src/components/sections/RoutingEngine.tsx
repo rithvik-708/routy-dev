@@ -33,11 +33,11 @@ const STAGES: Stage[] = [
 
 export function RoutingEngine() {
   return (
-    <Section id="how-it-works" tone="ink" labelledBy="engine-heading">
+    <Section id="routing" tone="ink" labelledBy="engine-heading">
       <Container>
         <SectionHeader
           id="engine-heading"
-          index="02"
+          index="06"
           eyebrow="How the routing engine works"
           title={
             <>

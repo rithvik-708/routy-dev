@@ -33,8 +33,8 @@ function Connector({ label }: { label?: string }) {
 /** Static, CSS-animated architecture illustration (server component). */
 export function ArchitectureDiagram() {
   return (
-    <figure className="rounded-lg border border-line bg-panel p-5 sm:p-8" aria-label="Architecture: OpenAI SDK or coding agent, to the Routy gateway, to the routing engine, to multiple providers.">
-      <Node label="OpenAI SDK / Coding Agent" sub="your existing client" />
+    <figure className="rounded-lg border border-line bg-panel p-5 sm:p-8" aria-label="Architecture: OpenAI or Anthropic SDK, to the Routy gateway, to the routing engine, to multiple providers.">
+      <Node label="OpenAI / Anthropic SDK" sub="your existing client" />
       <Connector label="/v1/chat/completions" />
       <Node label="Routy Gateway" sub="auth · sessions · telemetry" accent />
       <Connector />

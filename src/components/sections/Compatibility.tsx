@@ -5,7 +5,10 @@ import { Container, Section, SectionHeader } from "@/components/ui/Section";
 import { ArchitectureDiagram } from "@/components/visualizations/ArchitectureDiagram";
 
 const CAPABILITIES = [
-  "Chat completions",
+  "OpenAI Chat Completions",
+  "OpenAI Responses",
+  "Anthropic Messages",
+  "Prompt caching (Anthropic cache_control)",
   "SSE streaming",
   "Non-streaming responses",
   "Tool / function calling",
@@ -15,31 +18,34 @@ const CAPABILITIES = [
   "Health & readiness endpoints",
 ];
 
-const DIFF = `const client = new OpenAI({
+const DIFF = `// OpenAI SDK
+const openai = new OpenAI({
   baseURL: "http://127.0.0.1:4000/v1", // was: https://api.openai.com/v1
   apiKey: process.env.ROUTY_API_KEY,
 });
 
-await client.chat.completions.create({
-  model: "auto", // was: "gpt-4o-mini"
-  messages,
-  stream: true,
-});`;
+// Anthropic SDK
+const anthropic = new Anthropic({
+  baseURL: "http://127.0.0.1:4000", // was: https://api.anthropic.com
+  apiKey: process.env.ROUTY_API_KEY,
+});
+
+// Keep your model names (shadow mode), or send model: "auto"`;
 
 export function Compatibility() {
   return (
-    <Section id="compatibility" tone="ink" labelledBy="compat-heading">
+    <Section id="compatibility" labelledBy="compat-heading">
       <Container>
         <SectionHeader
           id="compat-heading"
-          index="08"
-          eyebrow="OpenAI compatibility"
+          index="11"
+          eyebrow="SDK compatibility"
           title={
             <>
               Keep your existing SDK. <span className="text-sage">Change one endpoint.</span>
             </>
           }
-          description="Routy speaks the OpenAI chat completions API, so SDKs, frameworks and coding agents that already support a custom base URL work without code changes beyond configuration."
+          description="Routy speaks OpenAI Chat Completions, OpenAI Responses and Anthropic Messages, so the official SDKs, frameworks and tools like Claude Code and Codex CLI work with only the base URL and key changed."
         />
         <div className="mt-14 grid grid-cols-1 gap-8 lg:grid-cols-2 lg:gap-12">
           <Reveal>

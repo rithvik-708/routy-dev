@@ -51,22 +51,22 @@ export function Problem() {
           id="why-heading"
           index="01"
           eyebrow="The problem"
-          title="Model choice shouldn't be a guessing game."
-          description="Agents and AI apps mix very different workloads: quick lookups, large refactors, long debugging loops. The way you pick a model decides cost, latency and whether the agent finishes the job."
+          title="Your LLM bill grows with every user."
+          description="Most AI features send every request to one frontier model: the hard ones and the trivial ones. The bill is in dollars and grows with usage, but nobody knows which requests actually need that model."
         />
         <div className="mt-14 grid grid-cols-1 gap-5 lg:grid-cols-3">
           <Card
-            label="Static configuration"
-            title="One model means one compromise."
-            body="Hard-coding a single model forces a permanent trade-off. Pick a large model and every trivial request pays for it. Pick a small one and hard tasks fail."
+            label="One model for everything"
+            title="Every easy request pays the top price."
+            body="Hard-coding a single model forces a permanent trade-off. Pick a large model and every simple classification or extraction pays for it. Pick a small one and the hard requests fail."
           >
             <TradeoffBars />
           </Card>
           <Card
             delay={0.08}
-            label="Naive routing"
-            title="Per-request routing loses the thread."
-            body="Routing each request in isolation can hand the same agent session to a different model on every turn, mid-task, with different strengths, quirks and tool-calling behavior."
+            label="Switching blind"
+            title="Guessing breaks quality."
+            body="Swapping in a cheaper model without measuring is a bet on your users' experience. Routing each request in isolation also hands one conversation to a different model on every turn, and throws away the prompt cache."
           >
             <SessionSteps variant="naive" />
           </Card>
@@ -74,12 +74,12 @@ export function Problem() {
             delay={0.16}
             emphasis
             label="Routy"
-            title="Route with context. Switch with a reason."
+            title="Measure first. Route only what held up."
             body={
               <ul className="mt-1 space-y-2">
                 {[
-                  ["Deterministic", "the same inputs and config produce the same decision."],
-                  ["Session-aware", "multi-turn sessions stay anchored to one model."],
+                  ["Measured", "cheaper models are tested on your own requests before anything moves."],
+                  ["Session-aware", "a conversation stays on one model, so caches and behaviour hold."],
                   ["Explainable", "every decision and switch carries a recorded reason."],
                 ].map(([k, v]) => (
                   <li key={k} className="flex gap-2.5">

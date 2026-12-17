@@ -29,16 +29,16 @@ export default function OpengraphImage() {
           </div>
           <div style={{ fontSize: 40, fontWeight: 700, letterSpacing: -2 }}>routy</div>
           <div style={{ marginLeft: 24, fontSize: 18, color: "#84938D", letterSpacing: 3, textTransform: "uppercase" }}>
-            Open-source LLM inference gateway
+            LLM spend audit for startups
           </div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", fontSize: 84, fontWeight: 800, letterSpacing: -4, lineHeight: 1.02 }}>
-          <span>One endpoint.</span>
-          <span style={{ color: "#8BBB91" }}>The right model.</span>
-          <span>Every time.</span>
+          <span>Cut your LLM bill.</span>
+          <span style={{ color: "#8BBB91" }}>Keep the quality.</span>
+          <span>Prove it first.</span>
         </div>
         <div style={{ display: "flex", fontSize: 24, color: "#84938D" }}>
-          OpenAI-compatible · Session-aware routing · Zero prompt storage
+          Measured on your traffic · Runs in your environment · No prompt storage
         </div>
       </div>
     ),

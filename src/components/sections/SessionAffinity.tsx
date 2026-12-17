@@ -24,14 +24,14 @@ export function SessionAffinity() {
       <Container className="relative">
         <SectionHeader
           id="session-heading"
-          index="03"
+          index="07"
           eyebrow="Session-aware routing"
           title={
             <>
               Your agent keeps its context. <span className="text-sage">So does your model.</span>
             </>
           }
-          description="Routy was designed for multi-turn coding-agent workflows: explore, edit, test, debug, fix. Changing models halfway through that loop is how agents lose the thread, so Routy doesn't, unless there's a reason."
+          description="Chatbots, support flows and coding agents are multi-turn. Changing models halfway through a conversation changes its behaviour and throws away the prompt cache, so Routy keeps a session on one model unless there's a recorded reason, and counts the cache loss before any voluntary switch."
         />
         <div className="mt-14">
           <Reveal>

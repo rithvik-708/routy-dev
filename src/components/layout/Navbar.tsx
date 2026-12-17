@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Logo } from "@/components/ui/Logo";
 import { useActiveSection } from "@/hooks/useActiveSection";
-import { GITHUB_URL, NAV_LINKS } from "@/lib/constants";
+import { CONTACT_URL, GITHUB_URL, NAV_LINKS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 const SECTION_IDS = NAV_LINKS.map((l) => l.href.slice(1));
@@ -76,8 +76,8 @@ export function Navbar() {
             </a>
           </Button>
           <Button asChild variant="primary" size="sm" className="hidden sm:inline-flex">
-            <a href="#quickstart">
-              Get Started <ArrowRight className="transition-transform group-hover/btn:translate-x-0.5" />
+            <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer">
+              Book an audit <ArrowRight className="transition-transform group-hover/btn:translate-x-0.5" />
             </a>
           </Button>
           <button
@@ -144,8 +144,8 @@ export function Navbar() {
                   </a>
                 </Button>
                 <Button asChild variant="primary">
-                  <a href="#quickstart" onClick={() => setOpen(false)}>
-                    Get Started
+                  <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
+                    Book an audit
                   </a>
                 </Button>
               </motion.li>

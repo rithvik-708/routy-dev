@@ -1,4 +1,4 @@
-import { Cpu, Network, Server } from "lucide-react";
+import { Cpu, MessageSquare, Network, Server } from "lucide-react";
 import { Reveal } from "@/components/ui/Reveal";
 import { Container, Section, SectionHeader } from "@/components/ui/Section";
 
@@ -15,7 +15,14 @@ const PROVIDERS = [
     adapter: "openai",
     name: "OpenAI-compatible",
     body: "A generic adapter for any endpoint that speaks the OpenAI chat completions API.",
-    targets: ["OpenAI", "OpenRouter", "vLLM", "Other compatible endpoints"],
+    targets: ["OpenAI", "OpenRouter", "DeepInfra", "Together", "vLLM"],
+  },
+  {
+    icon: MessageSquare,
+    adapter: "anthropic",
+    name: "Anthropic (native)",
+    body: "Calls the Anthropic Messages API directly. cache_control and documents are kept end to end, so prompt caching keeps working and cache reads and writes are recorded with Anthropic's own token counts.",
+    targets: ["Anthropic API", "Prompt caching kept"],
   },
 ];
 
@@ -25,24 +32,25 @@ const MODELS = [
   { name: "MiniMax M3.1 Flash", via: "NVIDIA NIM", tier: "medium" },
   { name: "Nemotron 3 Ultra 550B A55B", via: "NVIDIA NIM", tier: "large" },
   { name: "GPT-4o-mini", via: "OpenAI", tier: "small" },
+  { name: "Llama 3.3 70B Instruct Turbo", via: "DeepInfra", tier: "medium" },
 ];
 
 export function Providers() {
   return (
-    <Section id="providers" tone="ink" labelledBy="providers-heading">
+    <Section id="providers" labelledBy="providers-heading">
       <Container>
         <SectionHeader
           id="providers-heading"
-          index="06"
+          index="09"
           eyebrow="Providers & models"
           title={
             <>
               Bring your models. <span className="text-sage">Keep your interface.</span>
             </>
           }
-          description="Routy sits between your code and the providers you already use. Configure models once and every client gets the same OpenAI-compatible endpoint."
+          description="Routy sits between your code and the providers you already use, several at once, each with its own key variable. Prices come from a shipped price sheet with a source link for every entry, and Routy never invents a price."
         />
-        <div className="mt-14 grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="mt-14 grid grid-cols-1 gap-5 md:grid-cols-3">
           {PROVIDERS.map((p, i) => (
             <Reveal
               key={p.name}

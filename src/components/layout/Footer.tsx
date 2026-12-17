@@ -4,8 +4,10 @@ import { Container } from "@/components/ui/Section";
 import { GITHUB_URL, NAV_LINKS } from "@/lib/constants";
 
 const MORE = [
-  { href: "#compatibility", label: "OpenAI compatibility" },
+  { href: "#safety", label: "Safety controls" },
   { href: "#privacy", label: "Privacy" },
+  { href: "#benchmarks", label: "Benchmarks" },
+  { href: "#compatibility", label: "SDK compatibility" },
   { href: "#providers", label: "Providers" },
   { href: "#faq", label: "FAQ" },
 ];
@@ -20,12 +22,12 @@ export function Footer() {
             <span className="font-heading text-[19px] font-bold tracking-[-0.04em]">routy</span>
           </div>
           <p className="mt-4 text-sm leading-relaxed text-muted">
-            An open-source, OpenAI-compatible inference gateway with deterministic, session-aware
-            routing. Built in the open and shaped by the developers who run it.
+            Routy shows where your LLM spend goes, measures which requests a cheaper model can handle on
+            your own traffic, and routes them. Runs in your environment, with your keys.
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 rounded-sm border border-amber/30 bg-amber/[0.06] px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-amber/90">
-              <span className="size-1.5 rounded-full bg-amber" /> Early beta · v0.2
+              <span className="size-1.5 rounded-full bg-amber" /> Early beta
             </span>
             <a
               href={GITHUB_URL}
@@ -68,8 +70,8 @@ export function Footer() {
         </nav>
       </Container>
       <Container className="flex flex-col gap-3 border-t border-line py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-        <p>© {new Date().getFullYear()} Routy contributors. Open-source software, provided as is.</p>
-        <p className="font-mono uppercase tracking-[0.14em]">Not production-ready · Feedback welcome</p>
+        <p>© {new Date().getFullYear()} Routy. Software provided as is.</p>
+        <p className="font-mono uppercase tracking-[0.14em]">Early beta · Feedback welcome</p>
       </Container>
     </footer>
   );

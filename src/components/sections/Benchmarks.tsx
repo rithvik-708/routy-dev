@@ -14,14 +14,14 @@ import { GITHUB_URL } from "@/lib/constants";
 
 export function Benchmarks() {
   return (
-    <Section id="benchmarks" labelledBy="bench-heading">
+    <Section id="benchmarks" tone="ink" labelledBy="bench-heading">
       <Container>
         <SectionHeader
           id="bench-heading"
-          index="05"
+          index="08"
           eyebrow="Benchmarks"
-          title="Measured against fixed-model routing."
-          description={`${BENCHMARK_SESSIONS}-session v2 holdout benchmark. Early beta results.`}
+          title="Routing, measured against fixed models."
+          description={`${BENCHMARK_SESSIONS}-session v2 holdout benchmark on multi-turn coding-agent tasks. Early beta results, shown as evidence that the router works, not as a promise for your traffic: that is what the audit measures.`}
         />
 
         <div className="mt-14 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.6fr)]">

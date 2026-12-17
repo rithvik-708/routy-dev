@@ -14,11 +14,11 @@ const NOT_STORED = ["Prompts", "Completions", "Tool outputs"];
 
 export function Telemetry() {
   return (
-    <Section id="privacy" tone="ink" labelledBy="privacy-heading">
+    <Section id="privacy" labelledBy="privacy-heading">
       <Container>
         <SectionHeader
           id="privacy-heading"
-          index="04"
+          index="05"
           eyebrow="Privacy & explainability"
           title={
             <>

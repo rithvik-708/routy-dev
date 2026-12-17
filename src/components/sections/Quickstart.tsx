@@ -15,51 +15,46 @@ const STEPS: Step[] = [
   {
     id: "qs-clone",
     title: "Clone",
-    description: "Grab the source. You'll need Node.js 22+ and pnpm.",
+    description: "Grab the source. Docker with the Compose plugin is all you need to run it.",
     blocks: [{ code: "git clone https://github.com/rithvik-708/Routy.io.git routy\ncd routy", lang: "bash", title: "terminal", typed: true }],
-  },
-  {
-    id: "qs-install",
-    title: "Install",
-    description: "Install dependencies.",
-    blocks: [{ code: "pnpm install", lang: "bash", title: "terminal" }],
   },
   {
     id: "qs-configure",
     title: "Configure",
     description: (
       <>
-        Copy the example environment file, then set your gateway key, database URL and at least one
-        provider credential. Use your own values. Never commit real keys.
+        Copy the example environment file, then set a gateway key, a database password and the provider keys you
+        already use. Use your own values. Never commit real keys.
       </>
     ),
     blocks: [
-      { code: "cp .env.example .env", lang: "bash", title: "terminal" },
+      { code: "cp .env.example .env\nopenssl rand -hex 32   # use as ROUTY_API_KEY", lang: "bash", title: "terminal" },
       {
-        code: "ROUTY_API_KEY=your-generated-key\nDATABASE_URL=postgresql://postgres:routy@localhost:5432/routy\nNVIDIA_NIM_API_KEY=nvapi-your-key",
+        code: "ROUTY_API_KEY=your-generated-key\nPOSTGRES_PASSWORD=your-db-password\nOPENAI_API_KEY=sk-your-key\nROUTY_DAILY_SPEND_CAP_USD=20   # optional safety net",
         lang: "env",
-        title: ".env · required",
+        title: ".env",
       },
     ],
   },
   {
     id: "qs-start",
-    title: "Initialize & start",
+    title: "Start",
     description: (
       <>
-        Set up the database and start the gateway on <code className="font-mono text-sage-light">127.0.0.1:4000</code>.
-        PostgreSQL 14+ stores telemetry and session state.
+        Routy and PostgreSQL start together on <code className="font-mono text-sage-light">127.0.0.1:4000</code>, and
+        migrations run on start.
       </>
     ),
-    blocks: [{ code: "pnpm db:setup-test\npnpm start", lang: "bash", title: "terminal" }],
+    blocks: [{ code: "docker compose up -d\ncurl http://127.0.0.1:4000/health", lang: "bash", title: "terminal" }],
   },
   {
     id: "qs-connect",
-    title: "Connect your app",
+    title: "Change your base URL",
     description: (
       <>
-        Point any OpenAI SDK at Routy and set <code className="font-mono text-sage-light">model: &quot;auto&quot;</code>.
-        That&apos;s the whole integration.
+        Point your existing SDK at Routy and keep your model names: requests go where they went before, and shadow
+        mode records what routing would have chosen. Send{" "}
+        <code className="font-mono text-sage-light">model: &quot;auto&quot;</code> when you&apos;re ready to route.
       </>
     ),
     blocks: [
@@ -72,13 +67,8 @@ const client = new OpenAI({
 });
 
 const response = await client.chat.completions.create({
-  model: "auto",
-  messages: [
-    {
-      role: "user",
-      content: "Explain this codebase"
-    }
-  ]
+  model: "gpt-4o-mini", // unchanged; or "auto"
+  messages: [{ role: "user", content: "Summarise this ticket" }],
 });`,
         lang: "ts",
         title: "app.ts",
@@ -89,18 +79,18 @@ const response = await client.chat.completions.create({
 
 export function Quickstart() {
   return (
-    <Section id="quickstart" labelledBy="qs-heading">
+    <Section id="quickstart" tone="ink" labelledBy="qs-heading">
       <Container>
         <SectionHeader
           id="qs-heading"
-          index="07"
+          index="10"
           eyebrow="Quickstart"
           title={
             <>
-              From zero to intelligent routing <span className="text-sage">in minutes.</span>
+              From clone to shadow mode <span className="text-sage">in minutes.</span>
             </>
           }
-          description="Run Routy locally, point your existing OpenAI client at it and let it pick the model."
+          description="Run Routy on your own machine or VM, change one base URL and watch what it would route, before it routes anything."
         />
 
         <div className="mt-14 grid grid-cols-1 gap-10 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-14">

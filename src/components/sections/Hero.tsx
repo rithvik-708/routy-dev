@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Section";
 import { HeroIntro, HeroItem } from "@/components/sections/HeroIntro";
 import { RoutingGraph } from "@/components/visualizations/RoutingGraph";
-import { GITHUB_URL } from "@/lib/constants";
+import { CONTACT_URL } from "@/lib/constants";
 
-const TRUST = ["Local-first", "Zero prompt storage", "OpenAI SDK compatible"];
+const TRUST = ["Runs in your environment", "No prompt storage", "OpenAI & Anthropic SDKs"];
 
 export function Hero() {
   return (
@@ -21,8 +21,8 @@ export function Hero() {
         <HeroIntro>
           <HeroItem>
             <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border sm:rounded-full border-line bg-white/[0.02] py-1.5 pl-2 pr-3.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-muted">
-              <span className="rounded-full bg-emerald/25 px-2 py-0.5 text-sage">v0.2 beta</span>
-              Open-source LLM infrastructure
+              <span className="rounded-full bg-emerald/25 px-2 py-0.5 text-sage">Early beta</span>
+              LLM spend audit for startups
             </p>
           </HeroItem>
           <HeroItem>
@@ -30,31 +30,31 @@ export function Hero() {
               id="hero-heading"
               className="mt-7 text-[clamp(2.6rem,6.4vw,4.35rem)] font-extrabold leading-[1] tracking-[-0.05em] text-paper"
             >
-              One endpoint.
+              Cut your LLM bill.
               <br />
               <span className="bg-gradient-to-r from-sage-light via-sage to-emerald bg-clip-text text-transparent">
-                The right model.
+                Keep the quality.
               </span>
               <br />
-              Every time.
+              Prove it first.
             </h1>
           </HeroItem>
           <HeroItem>
             <p className="mt-7 max-w-xl text-pretty text-lg leading-relaxed text-muted sm:text-[19px]">
-              An OpenAI-compatible inference gateway that intelligently routes requests, and keeps
-              multi-turn agent sessions on track.
+              Routy shows where your LLM spend goes and which requests a cheaper model can handle at
+              the same quality, measured on your own traffic. Then it routes those requests for you.
             </p>
           </HeroItem>
           <HeroItem>
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
               <Button asChild variant="primary" size="lg">
-                <a href="#quickstart">
-                  Start building <ArrowRight className="transition-transform group-hover/btn:translate-x-0.5" />
+                <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer">
+                  Book an audit <ArrowRight className="transition-transform group-hover/btn:translate-x-0.5" />
                 </a>
               </Button>
               <Button asChild variant="secondary" size="lg">
-                <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-                  Explore on GitHub <ArrowUpRight className="transition-transform group-hover/btn:-translate-y-0.5 group-hover/btn:translate-x-0.5" />
+                <a href="#how-it-works">
+                  How it works <ArrowUpRight className="transition-transform group-hover/btn:-translate-y-0.5 group-hover/btn:translate-x-0.5" />
                 </a>
               </Button>
             </div>
@@ -81,7 +81,8 @@ export function Hero() {
               <span aria-hidden className="hidden h-4 w-px bg-line sm:block" />
               <span className="whitespace-nowrap">
                 <span className="text-muted">model</span>{" "}
-                <span className="text-sage-light">&quot;auto&quot;</span>
+                <span className="text-sage-light">unchanged</span>{" "}
+                <span className="text-muted">· starts in shadow mode</span>
               </span>
             </div>
           </HeroItem>
