@@ -9,7 +9,10 @@ import { AccessError, type Role, requireAccess } from "@/server/access";
 import { createApiKey, revokeApiKey } from "@/server/api-keys-service";
 import { addCredential, deleteCredential, replaceCredential, setCredentialStatus } from "@/server/credentials-service";
 import { UserError } from "@/server/errors";
-import { createProject } from "@/server/projects-service";
+import { gateway } from "@/server/gateway";
+import { createProject, effectivePlan } from "@/server/projects-service";
+import { deleteProject, renameProject, updateEnvironment } from "@/server/settings-service";
+import type { Mode, Strategy } from "@/lib/routing";
 
 /**
  * Dashboard mutations (2.6: server actions, with Next's own origin check). Every action runs
@@ -154,4 +157,47 @@ export async function revokeKeyAction(input: { projectId: string; keyId: string 
     revalidatePath(`/p/${access.project!.slug}/keys`);
     return { ok: true };
   });
+}
+
+// ---- routing (admin)
+
+export async function updateEnvironmentAction(input: {
+  projectId: string;
+  environmentId: string;
+  mode: Mode;
+  strategy: Strategy;
+  dailySpendCapUsd: number | null;
+}): Promise<ActionResult<{ changed: boolean }>> {
+  return run<{ changed: boolean }>("update environment", async () => {
+    const { access, ctx } = await projectAccess(input.projectId, "admin");
+    const db = getDb();
+    const [plan, caps] = await Promise.all([effectivePlan(db, ctx.orgId), gateway().capabilities()]);
+    const r = await updateEnvironment(db, ctx, input, { plan, gatewayModes: caps.ok ? caps.data.modes : null });
+    revalidatePath(`/p/${access.project!.slug}/routing`);
+    return { ok: true, changed: r.changed };
+  });
+}
+
+// ---- project settings
+
+export async function renameProjectAction(input: { projectId: string; name: string }): Promise<ActionResult> {
+  return run("rename project", async () => {
+    const { access, ctx } = await projectAccess(input.projectId, "admin");
+    await renameProject(getDb(), ctx, input.name);
+    revalidatePath(`/p/${access.project!.slug}`, "layout");
+    revalidatePath("/projects");
+    return { ok: true };
+  });
+}
+
+/** Owner only (2.5.8). Redirects to /projects on success. */
+export async function deleteProjectAction(input: { projectId: string; confirmSlug: string }): Promise<ActionResult> {
+  const result = await run("delete project", async () => {
+    const { ctx } = await projectAccess(input.projectId, "owner");
+    await deleteProject(getDb(), ctx, input.confirmSlug, (id) => gateway().deleteProjectData(id));
+    return { ok: true };
+  });
+  if (!result.ok) return result;
+  revalidatePath("/projects");
+  redirect("/projects");
 }

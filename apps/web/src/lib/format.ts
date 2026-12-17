@@ -39,5 +39,25 @@ export function formatDay(iso: string): string {
 
 /** "17 Dec, 2:32 pm", in IST. */
 export function formatDayTime(iso: string): string {
-  return dayTime.format(new Date(iso)).replace(/\b(AM|PM)\b/, (m) => m.toLowerCase());
+  return lowerAmPm(dayTime.format(new Date(iso)));
+}
+
+const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
+const lowerAmPm = (s: string) => s.replace(/\b(AM|PM|am|pm)\b/, (m) => m.toLowerCase()).replace(/\u202f/g, " ");
+
+/** "2:32 pm", in IST. */
+export function formatTimeIST(iso: string): string {
+  return lowerAmPm(time.format(new Date(iso)));
+}
+
+/** Chart labels in IST: "21 Dec" for day buckets, "21 Dec, 2:30 pm" for hour buckets. */
+export function formatBucketIST(iso: string, bucket: "hour" | "day"): string {
+  return bucket === "day" ? day.format(new Date(iso)).replace(/ \d{4}$/, "") : lowerAmPm(dayTime.format(new Date(iso)));
+}
+
+/** A 0–1 fraction as a percentage: "38%", or one decimal below 10% ("0.6%"). */
+export function formatPct(fraction: number): string {
+  const p = fraction * 100;
+  if (p === 0) return "0%";
+  return p < 10 ? `${Number(p.toFixed(1))}%` : `${Math.round(p)}%`;
 }
