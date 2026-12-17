@@ -76,7 +76,7 @@ export function Navbar() {
             </a>
           </Button>
           <Button asChild variant="primary" size="sm" className="hidden sm:inline-flex">
-            <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer">
+            <a href={CONTACT_URL}>
               Book an audit <ArrowRight className="transition-transform group-hover/btn:translate-x-0.5" />
             </a>
           </Button>
@@ -144,7 +144,7 @@ export function Navbar() {
                   </a>
                 </Button>
                 <Button asChild variant="primary">
-                  <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
+                  <a href={CONTACT_URL} onClick={() => setOpen(false)}>
                     Book an audit
                   </a>
                 </Button>

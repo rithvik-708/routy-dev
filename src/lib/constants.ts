@@ -11,11 +11,8 @@ export const GITHUB_URL = "https://github.com/rithvik-708/Routy.io";
 export const SITE_URL = "https://routy.dev";
 export const ROUTY_BASE_URL = "http://127.0.0.1:4000/v1";
 
-/**
- * TODO(before going live): replace with the real booking link (email or Cal.com).
- * Until then it opens a GitHub issue, which is public.
- */
-export const CONTACT_URL = `${GITHUB_URL}/issues/new?title=LLM%20Spend%20Audit%20enquiry`;
+export const CONTACT_EMAIL = "es23btech11025@iith.ac.in";
+export const CONTACT_URL = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Routy LLM Spend Audit")}`;
 
 /** The LLM Spend Audit offer. Keep in step with ~/war-room/fronts/routy-yc.md. */
 export const AUDIT_OFFER = {

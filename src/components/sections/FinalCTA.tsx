@@ -51,7 +51,7 @@ export function FinalCTA() {
           </p>
           <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild variant="primary" size="lg">
-              <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer">
+              <a href={CONTACT_URL}>
                 Book an audit <ArrowRight className="transition-transform group-hover/btn:translate-x-0.5" />
               </a>
             </Button>
