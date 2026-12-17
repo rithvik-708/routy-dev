@@ -396,6 +396,20 @@
         "skip_nonce_check": false,
         // If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
         "email_optional": false
+      },
+      // Routy (DB-1): Google and GitHub sign-in. Turn on once the OAuth apps exist (issue #6), with
+      // the ids and secrets in a git-ignored supabase/.env. Callback: http://127.0.0.1:54321/auth/v1/callback
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)",
+        // Needed for local sign-in with Google.
+        "skip_nonce_check": true
+      },
+      "github": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GITHUB_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GITHUB_SECRET)"
       }
     },
 

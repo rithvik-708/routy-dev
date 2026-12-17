@@ -159,3 +159,31 @@
     opacity: 0;
   }
 }
+
+/*
+ * Signed-in pages (app, auth) follow the system light/dark setting. The landing stays dark.
+ * Light mode swaps the theme tokens inside .app-theme only.
+ */
+@layer base {
+  .app-theme {
+    color-scheme: light dark;
+  }
+
+  @media (prefers-color-scheme: light) {
+    .app-theme {
+      color-scheme: light;
+      --color-black: #ffffff;
+      --color-ink: #f6f8f6;
+      --color-panel: #ffffff;
+      --color-panel-2: #f2f6f3;
+      --color-paper: #0b1511;
+      --color-muted: #56655f;
+      --color-sage: #2f7d59;
+      --color-sage-light: #3c9468;
+      --color-line: rgba(18, 84, 80, 0.14);
+      --color-line-strong: rgba(18, 84, 80, 0.28);
+      --color-danger: #b4412b;
+      --color-amber: #9a6b12;
+    }
+  }
+}

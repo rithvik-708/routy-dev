@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Mono, DM_Sans, Manrope } from "next/font/google";
-import { Footer } from "@/components/layout/Footer";
-import { Navbar } from "@/components/layout/Navbar";
 import { MotionProvider } from "@/components/providers/MotionProvider";
 import { GITHUB_URL, SITE_URL } from "@/lib/constants";
 import "./globals.css";
@@ -64,9 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           >
             Skip to content
           </a>
-          <Navbar />
-          <main id="main">{children}</main>
-          <Footer />
+          {children}
         </MotionProvider>
       </body>
     </html>
