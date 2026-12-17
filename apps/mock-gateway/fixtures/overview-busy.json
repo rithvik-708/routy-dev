@@ -1,0 +1,165 @@
+{
+  "window": {
+    "from": "2026-12-21T00:00:00Z",
+    "to": "2026-12-28T00:00:00Z",
+    "bucket": "day"
+  },
+  "totals": {
+    "requests": 11939,
+    "errors": 75,
+    "input_tokens": 7427530,
+    "output_tokens": 1687050,
+    "cached_input_tokens": 2611746,
+    "cost_usd": 28.2635,
+    "unpriced_requests": 0,
+    "p50_latency_ms": 880,
+    "p95_latency_ms": 2650
+  },
+  "series": [
+    {
+      "t": "2026-12-21T00:00:00Z",
+      "requests": 1433,
+      "errors": 9,
+      "cost_usd": 3.3916
+    },
+    {
+      "t": "2026-12-22T00:00:00Z",
+      "requests": 1791,
+      "errors": 11,
+      "cost_usd": 4.2395
+    },
+    {
+      "t": "2026-12-23T00:00:00Z",
+      "requests": 1910,
+      "errors": 12,
+      "cost_usd": 4.5222
+    },
+    {
+      "t": "2026-12-24T00:00:00Z",
+      "requests": 2030,
+      "errors": 13,
+      "cost_usd": 4.8048
+    },
+    {
+      "t": "2026-12-25T00:00:00Z",
+      "requests": 1910,
+      "errors": 12,
+      "cost_usd": 4.5222
+    },
+    {
+      "t": "2026-12-26T00:00:00Z",
+      "requests": 1552,
+      "errors": 10,
+      "cost_usd": 3.6743
+    },
+    {
+      "t": "2026-12-27T00:00:00Z",
+      "requests": 1313,
+      "errors": 8,
+      "cost_usd": 3.1089
+    }
+  ],
+  "by_model": [
+    {
+      "model": "gpt-4o",
+      "provider": "openai",
+      "requests": 5492,
+      "input_tokens": 3405040,
+      "output_tokens": 768880,
+      "cached_input_tokens": 1191764,
+      "cost_usd": 14.7117,
+      "priced": true,
+      "p50_latency_ms": 980,
+      "error_rate": 0.006
+    },
+    {
+      "model": "claude-sonnet-4-5",
+      "provider": "anthropic",
+      "requests": 2030,
+      "input_tokens": 2233000,
+      "output_tokens": 527800,
+      "cached_input_tokens": 1116500,
+      "cost_usd": 12.9413,
+      "priced": true,
+      "p50_latency_ms": 1420,
+      "error_rate": 0.009
+    },
+    {
+      "model": "gpt-4o-mini",
+      "provider": "openai",
+      "requests": 3701,
+      "input_tokens": 1517410,
+      "output_tokens": 333090,
+      "cached_input_tokens": 303482,
+      "cost_usd": 0.4047,
+      "priced": true,
+      "p50_latency_ms": 610,
+      "error_rate": 0.004
+    },
+    {
+      "model": "llama-3.3-70b-versatile",
+      "provider": "groq",
+      "requests": 716,
+      "input_tokens": 272080,
+      "output_tokens": 57280,
+      "cached_input_tokens": 0,
+      "cost_usd": 0.2058,
+      "priced": true,
+      "p50_latency_ms": 340,
+      "error_rate": 0.012
+    }
+  ],
+  "by_tag": [
+    {
+      "tag": "support-bot",
+      "requests": 5253,
+      "cost_usd": 15.5449
+    },
+    {
+      "tag": "summarise-ticket",
+      "requests": 2507,
+      "cost_usd": 5.045
+    },
+    {
+      "tag": "search-rerank",
+      "requests": 1433,
+      "cost_usd": 2.8829
+    },
+    {
+      "tag": null,
+      "requests": 2746,
+      "cost_usd": 4.7907
+    }
+  ],
+  "shadow": {
+    "decisions": 11939,
+    "would_switch": 4895,
+    "estimated_saving_usd": 10.7401,
+    "estimated_saving_pct": 0.38,
+    "basis": "estimate",
+    "top_moves": [
+      {
+        "from": "gpt-4o",
+        "to": "gpt-4o-mini",
+        "requests": 3405,
+        "estimated_saving_usd": 7.6255
+      },
+      {
+        "from": "claude-sonnet-4-5",
+        "to": "claude-haiku-4-5",
+        "requests": 974,
+        "estimated_saving_usd": 3.1146
+      }
+    ]
+  },
+  "routing": {
+    "routed_requests": 0,
+    "served_other_model": 0,
+    "fallbacks": 0,
+    "saving_usd": 0,
+    "basis": "measured"
+  },
+  "unanalysed_requests": 0,
+  "unanalysed_cost_usd": 0,
+  "proxied_requests": 214
+}

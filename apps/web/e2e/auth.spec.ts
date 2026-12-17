@@ -1,36 +1,11 @@
-import { type Page, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { MAILPIT, signIn, unique } from "./helpers";
 
 /**
  * Sign-in end to end (DB-1): magic link through the local Supabase stack and Mailpit (C16).
  * Runs only when MAILPIT_URL is set and the app was built against local Supabase.
  */
-const MAILPIT = process.env.MAILPIT_URL;
 test.skip(!MAILPIT, "needs the local Supabase stack (MAILPIT_URL)");
-
-async function magicLinkFor(email: string): Promise<string> {
-  for (let i = 0; i < 40; i++) {
-    const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
-    const { messages } = (await res.json()) as { messages: { ID: string }[] };
-    if (messages[0]) {
-      const msg = (await (await fetch(`${MAILPIT}/api/v1/message/${messages[0].ID}`)).json()) as { Text: string };
-      const link = /https?:\/\/\S+\/auth\/v1\/verify\?\S+/.exec(msg.Text)?.[0];
-      if (link) return link.replace(/&amp;/g, "&");
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`no sign-in email for ${email}`);
-}
-
-async function signIn(page: Page, email: string, path = "/login") {
-  await page.goto(path);
-  await expect(page.getByRole("heading", { name: "Sign in to Routy" })).toBeVisible();
-  await page.getByLabel("Email").fill(email);
-  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
-  await expect(page.getByText("Check your email")).toBeVisible();
-  await page.goto(await magicLinkFor(email));
-}
-
-const unique = (label: string) => `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@test.routy.dev`;
 
 test("first sign-in with a magic link creates the account and lands on onboarding", async ({ page }) => {
   await signIn(page, unique("new"));

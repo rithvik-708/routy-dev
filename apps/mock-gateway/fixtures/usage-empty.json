@@ -1,0 +1,40 @@
+{
+  "project_id": "0f3a2b1c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+  "day": "2026-12-27",
+  "limit": 5000,
+  "requests": 0,
+  "analysed_requests": 0,
+  "unanalysed_requests": 0,
+  "blocked_requests": 0,
+  "cost_usd": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "state": "ok",
+  "warning_at": null,
+  "exceeded_at": null,
+  "blocked_at": null,
+  "resets_at": "2026-12-28T00:00:00Z",
+  "by_environment": [
+    {
+      "environment_id": "1a2b3c4d-0000-4000-8000-000000000001",
+      "environment": "production",
+      "requests": 0,
+      "unanalysed_requests": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "environment_id": "1a2b3c4d-0000-4000-8000-000000000002",
+      "environment": "staging",
+      "requests": 0,
+      "unanalysed_requests": 0,
+      "cost_usd": 0.0
+    },
+    {
+      "environment_id": "1a2b3c4d-0000-4000-8000-000000000003",
+      "environment": "development",
+      "requests": 0,
+      "unanalysed_requests": 0,
+      "cost_usd": 0.0
+    }
+  ]
+}
