@@ -18,6 +18,9 @@ const FIXTURES = new URL("../fixtures/", import.meta.url);
 const fixture = <T = unknown>(name: string): T =>
   JSON.parse(readFileSync(new URL(name, FIXTURES), "utf8")) as T;
 
+/** Models the mock's /v1/models lists (C17 uses `fake/any-model`). */
+const V1_MODELS = ["auto", "fake/any-model", "openai/gpt-4o-mini"];
+
 const TEMPLATE_PROJECT = "0f3a2b1c-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const TEMPLATE_DAY = "2026-12-27";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -191,9 +194,40 @@ export function createMockGateway(opts: MockOptions): Server {
     throw new HttpError(400, "bad_request", "body must be a JSON object");
   }
 
-  async function route(req: IncomingMessage, url: URL): Promise<[number, unknown]> {
+  async function route(req: IncomingMessage, url: URL): Promise<[number, unknown, Record<string, string>?]> {
     const path = url.pathname;
     const method = req.method ?? "GET";
+
+    // A tiny public /v1 for routy-cli's `init` (GET /v1/models) and `test` (one chat completion).
+    // Accepts any well-formed Routy key; the environment comes from its prefix.
+    if (path === "/v1/models" || path === "/v1/chat/completions") {
+      const m = /^Bearer rty_(prod|stg|dev)_[0-9A-Za-z]{32}$/.exec(req.headers.authorization ?? "");
+      if (!m) throw new HttpError(401, "invalid_api_key", "Missing or invalid Routy API key.");
+      const environment = { prod: "production", stg: "staging", dev: "development" }[m[1] as "prod" | "stg" | "dev"];
+      if (path === "/v1/models" && method === "GET") {
+        return [200, { object: "list", data: V1_MODELS.map((id) => ({ id, object: "model", owned_by: id === "auto" ? "routy" : id.split("/")[0] })) }];
+      }
+      if (path === "/v1/chat/completions" && method === "POST") {
+        const body = await readJson(req);
+        const requested = typeof body.model === "string" ? body.model : "";
+        if (!requested) throw new HttpError(400, "invalid_request", "model is required");
+        const served = requested === "auto" ? "fake/any-model" : requested;
+        const created = Math.floor(now().getTime() / 1000);
+        return [
+          200,
+          {
+            id: `chatcmpl-mock-${created}`,
+            object: "chat.completion",
+            created,
+            model: served,
+            choices: [{ index: 0, message: { role: "assistant", content: "OK" }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+          },
+          { "x-routy-model": served, "x-routy-environment": environment, "x-routy-limit": "ok", "x-routy-analysed": "true" },
+        ];
+      }
+      throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+    }
 
     // Fake provider for credential verification tests (2.15).
     if (path === "/fake-provider/v1/models" && method === "GET") {
@@ -273,8 +307,9 @@ export function createMockGateway(opts: MockOptions): Server {
     const url = new URL(req.url ?? "/", "http://mock.invalid");
     let status: number;
     let body: unknown;
+    let headers: Record<string, string> | undefined;
     try {
-      [status, body] = await route(req, url);
+      [status, body, headers] = await route(req, url);
     } catch (e) {
       if (e instanceof HttpError) [status, body] = [e.status, { error: { code: e.code, message: e.message } }];
       else {
@@ -282,7 +317,7 @@ export function createMockGateway(opts: MockOptions): Server {
         [status, body] = [500, { error: { code: "internal", message: "Mock gateway error." } }];
       }
     }
-    res.writeHead(status, { "content-type": "application/json" });
+    res.writeHead(status, { "content-type": "application/json", ...headers });
     res.end(JSON.stringify(body));
   });
 }

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Local mock of the gateway's /internal/v1 API (contract C12). Stub until DB-2.",
+  "description": "Local mock of the gateway: its /internal/v1 API (contract C12), a fake provider, and a tiny /v1 for routy-cli.",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
