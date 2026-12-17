@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, typecheck, tests, builds
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Throwaway passwords for the CI database only.
+      ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+      TEST_DASHBOARD_DATABASE_URL: postgresql://routy_dashboard:ci-dashboard@127.0.0.1:5432/postgres
+      TEST_GATEWAY_DATABASE_URL: postgresql://routy_gateway:ci-gateway@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Contract C4.1 bootstrap
+        run: >-
+          psql "$ADMIN_URL" -v ON_ERROR_STOP=1
+          -v dashboard_password=ci-dashboard -v gateway_password=ci-gateway
+          -f supabase/bootstrap.sql
+      - name: Migrate as routy_dashboard
+        run: pnpm db:migrate
+        env:
+          DATABASE_URL: ${{ env.TEST_DASHBOARD_DATABASE_URL }}
+      - name: RLS, policy and migration checks
+        run: pnpm --filter @routy/web db:check
+        env:
+          DATABASE_URL: ${{ env.TEST_DASHBOARD_DATABASE_URL }}
+
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - name: Unit and integration tests
+        run: pnpm test
+      - name: Build web
+        run: pnpm --filter @routy/web build
+      - name: Build CLI
+        run: pnpm --filter routy-cli build && node packages/cli/dist/index.js --version
+
+  visual:
+    name: Landing visual test and CSP
+    runs-on: ubuntu-24.04
+    # Same image as scripts/e2e-docker.sh, so screenshots match the checked-in baseline.
+    # Bump together with @playwright/test in apps/web/package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
+      options: --ipc=host
+    env:
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @routy/web build
+      - run: pnpm e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: apps/web/test-results
+          retention-days: 7

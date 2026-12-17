@@ -1,0 +1,17 @@
+{
+  "name": "@routy/mock-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local mock of the gateway's /internal/v1 API (contract C12). Stub until DB-2.",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.16",
+    "typescript": "6.0.3"
+  }
+}
