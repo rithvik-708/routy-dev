@@ -35,7 +35,9 @@ export function contentSecurityPolicy(env: Env): string {
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    // OAuth sign-in posts to a server action that redirects to Supabase Auth; without JS that
+    // is a form navigation, so Supabase's origin must be allowed here too.
+    `form-action 'self' ${supabase.join(" ")}`.trim(),
   ].join("; ");
 }
 

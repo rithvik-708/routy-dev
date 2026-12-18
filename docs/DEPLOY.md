@@ -16,6 +16,7 @@ Contents: [Before the first deploy](#before-the-first-deploy) · [Supabase](#sup
 
 1. Create the project `routy-prod` in **ap-south-1 (Mumbai)** on the **Free** plan (C4.4). Move it to **Pro** in place on the first of these: the first Razorpay payment, the database above 350 MB, any pause, egress above 4 GB in a month, or a customer needing more than the Free-stage instance caps. Then redeploy with `MAX_INSTANCES=2`.
 2. **Bootstrap (C4.1).** In the SQL editor, as `postgres`, run the C4.1 block from `docs/CLOUD_CONTRACT.md`. Generate the two passwords with `openssl rand -hex 24` and put them only into Secret Manager (below).
+   Then set the dashboard's statement timeout on its role. Supabase's session pooler doesn't pass the app's per-connection setting through, and the app refuses to start on the 2-minute default (C4.1's fallback): `alter role routy_dashboard set statement_timeout = '10000ms';` (the value must match `DATABASE_STATEMENT_TIMEOUT_MS`).
 3. **Data API:** Project Settings → Data API → remove every schema from "Exposed schemas". The app never uses the Data API.
 4. **Connection strings:** use the **session pooler** (Supavisor, IPv4, port 5432), user `routy_dashboard.<project_ref>`. Check `show max_connections` against C4.1's connection budget (Free: about 38 during a deploy overlap; Pro: about 58).
 5. **Migrations:** run `pnpm db:migrate` against production **before** each deploy that adds files under `apps/web/drizzle/`, never on boot:
