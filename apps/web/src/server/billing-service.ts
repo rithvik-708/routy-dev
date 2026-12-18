@@ -16,8 +16,6 @@ import { type RazorpayClient, type RazorpayConfig, type RazorpaySubscription, ch
  */
 
 export type SubscriptionStatus = (typeof billingSubscriptions.$inferSelect)["status"];
-/** A subscription in one of these is "open": subscribe returns it instead of making another. */
-export const OPEN_STATUSES: readonly SubscriptionStatus[] = ["created", "authenticated", "active", "pending"];
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 export const HALTED_GRACE_DAYS = 7;
@@ -90,11 +88,20 @@ export interface Actor {
   userId: string;
 }
 
+/** Statuses in which a subscription can still charge or is charging: never replaced. */
+export const LIVE_STATUSES: readonly SubscriptionStatus[] = ["authenticated", "active", "pending"];
+
 /**
- * POST /api/billing/subscribe (2.10.3 step 2). An open subscription is returned as is. The
- * Razorpay call happens outside any transaction (the pool is small); the row is then written
- * under the org lock, and a racing second click keeps the first row (its Razorpay subscription
- * stays `created` and expires unused).
+ * POST /api/billing/subscribe (2.10.3 step 2).
+ * - A live subscription (`authenticated`, `active`, `pending`) is returned as is.
+ * - A `created` one (Checkout never finished) is reused only while its price is still right
+ *   and Razorpay still has it as `created`: a `start_at` subscription expires unused at its
+ *   start date, and a founding invite or a lapse changes the price.
+ * - Anything else is replaced by a new subscription. An old one that could still charge
+ *   (`created`, `halted`) is cancelled at Razorpay after the new row commits, so its
+ *   `cancelled` webhook finds a different current subscription and changes nothing.
+ * The Razorpay calls happen outside any transaction (the pool is small); the row is written
+ * under the org lock, and a racing second click keeps the first row.
  */
 export async function subscribe(
   db: Db,
@@ -104,24 +111,35 @@ export async function subscribe(
   now = new Date(),
 ): Promise<{ subscriptionId: string; keyId: string; existing: boolean }> {
   const state = await getBillingState(db, who.orgId);
-  const open = state.subscription && OPEN_STATUSES.includes(state.subscription.status) ? state.subscription : null;
-  if (open) return { subscriptionId: open.razorpaySubscriptionId, keyId: cfg.keyId, existing: true };
+  const old = state.subscription;
+  const existing = (id: string) => ({ subscriptionId: id, keyId: cfg.keyId, existing: true });
+  if (old && LIVE_STATUSES.includes(old.status)) return existing(old.razorpaySubscriptionId);
   if (state.org.plan === "enterprise") throw new UserError("enterprise", "Your org is on Enterprise. Email us about billing.");
 
   const variant: "founding" | "list" = foundingPriceApplies(state.org) ? "founding" : "list";
+  let cancelOld = old?.status === "halted" ? old.razorpaySubscriptionId : null;
+  if (old?.status === "created") {
+    const remote = await rz.fetchSubscription(old.razorpaySubscriptionId);
+    if (remote.status === "created" && old.variant === variant) return existing(old.razorpaySubscriptionId);
+    // Authorised at Razorpay but the webhook hasn't arrived: never start a second one.
+    if (remote.status === "authenticated" || remote.status === "active") return existing(old.razorpaySubscriptionId);
+    if (remote.status === "created") cancelOld = old.razorpaySubscriptionId;
+  }
+
   const planId = variant === "founding" ? cfg.planIdFounding : cfg.planIdList;
   const startAt = subscriptionStartAt(state.org.trialEndsAt, now);
   const created = await rz.createSubscription({ planId, orgId: who.orgId, startAt });
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await tx.select({ id: orgs.id }).from(orgs).where(eq(orgs.id, who.orgId)).for("update");
     const [again] = await tx
       .select({ id: billingSubscriptions.razorpaySubscriptionId, status: billingSubscriptions.status })
       .from(billingSubscriptions)
       .where(eq(billingSubscriptions.orgId, who.orgId));
-    if (again && OPEN_STATUSES.includes(again.status)) {
+    const raced = again && (LIVE_STATUSES.includes(again.status) || (again.status === "created" && again.id !== old?.razorpaySubscriptionId));
+    if (raced) {
       console.warn(`billing: subscribe race for org ${who.orgId}; ${created.id} left unused`);
-      return { subscriptionId: again.id, keyId: cfg.keyId, existing: true };
+      return { ...existing(again.id), raced: true };
     }
     const row = {
       razorpaySubscriptionId: created.id,
@@ -147,8 +165,15 @@ export async function subscribe(
       targetId: created.id,
       details: { variant, plan_id: planId, start_at: startAt ?? null, replaced: again?.id ?? null },
     });
-    return { subscriptionId: created.id, keyId: cfg.keyId, existing: false };
+    return { subscriptionId: created.id, keyId: cfg.keyId, existing: false, raced: false };
   });
+
+  if (cancelOld && !result.raced) {
+    await rz.cancelSubscription(cancelOld, false).catch((e: unknown) => {
+      console.warn(`billing: couldn't cancel replaced subscription ${cancelOld}: ${e instanceof Error ? e.message : e}`);
+    });
+  }
+  return { subscriptionId: result.subscriptionId, keyId: result.keyId, existing: result.existing };
 }
 
 /** When Pro starts for a subscription just authorised: its cycle start, else the trial end, else now. */
@@ -199,16 +224,25 @@ export async function verifyCheckout(
   });
 }
 
+/** What cancelling does: at the cycle end, or now (no cycle yet, or payments stopped). */
+export function cancelMode(status: SubscriptionStatus): "cycle_end" | "now" | null {
+  if (status === "active" || status === "pending") return "cycle_end";
+  if (status === "created" || status === "authenticated" || status === "halted") return "now";
+  return null;
+}
+
 /**
  * Cancel (2.10.3 step 5): at the cycle end while a cycle runs (`active`, `pending`). Razorpay
  * refuses a cycle-end cancel before the first cycle (`created`, `authenticated`: nothing has
- * been charged yet), so those are cancelled now. The webhook does the rest.
+ * been charged yet), so those are cancelled now, and so is a `halted` one (no cycle is being
+ * paid). The webhook does the rest.
  */
 export async function requestCancel(db: Db, rz: RazorpayClient, who: Actor): Promise<{ atCycleEnd: boolean }> {
   const { subscription: sub } = await getBillingState(db, who.orgId);
-  if (!sub || !OPEN_STATUSES.includes(sub.status)) throw new UserError("no_subscription", "There's no subscription to cancel.");
+  const mode = sub ? cancelMode(sub.status) : null;
+  if (!sub || !mode) throw new UserError("no_subscription", "There's no subscription to cancel.");
   if (sub.cancelAtCycleEnd) throw new UserError("already_cancelled", "This subscription is already set to end.");
-  const atCycleEnd = sub.status === "active" || sub.status === "pending";
+  const atCycleEnd = mode === "cycle_end";
   await rz.cancelSubscription(sub.razorpaySubscriptionId, atCycleEnd);
   await db.transaction(async (tx) => {
     await tx

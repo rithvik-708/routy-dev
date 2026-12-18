@@ -54,13 +54,17 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
     subIds.push(id);
     return id;
   };
-  /** A fake Razorpay that records calls. */
-  function fakeRazorpay() {
+  /** A fake Razorpay that records calls; `remote` = what fetch reports per id (default created). */
+  function fakeRazorpay(remote: Record<string, string> = {}) {
     const calls: { op: string; args: unknown }[] = [];
     const rz: RazorpayClient = {
       async createSubscription(p) {
         calls.push({ op: "create", args: p });
         return { id: newSubId(), plan_id: p.planId, status: "created", short_url: "https://rzp.io/i/test" };
+      },
+      async fetchSubscription(id) {
+        calls.push({ op: "fetch", args: id });
+        return { id, plan_id: "plan_list", status: remote[id] ?? "created" };
       },
       async cancelSubscription(id, atCycleEnd) {
         calls.push({ op: "cancel", args: { id, atCycleEnd } });
@@ -145,8 +149,9 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
         status: "created",
         shortUrl: "https://rzp.io/i/test",
       });
+      // Checkout not finished, still `created` at Razorpay, same price → the same subscription.
       expect(await subscribe(db, rz, CFG, who)).toEqual({ subscriptionId: first.subscriptionId, keyId: "rzp_test_id", existing: true });
-      expect(calls).toHaveLength(1);
+      expect(calls.map((c) => c.op)).toEqual(["create", "fetch"]);
       expect((await audits(who.orgId)).map((a) => [a.action, a.actor])).toEqual([["billing.subscription_created", "user"]]);
     });
 
@@ -160,6 +165,61 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
       await subscribe(db, rz, CFG, who);
       expect(calls[0].args).toEqual({ planId: "plan_founding", orgId: who.orgId, startAt: undefined });
       expect((await subRow(who.orgId)).variant).toBe("founding");
+      await db.update(schema.orgs).set({ isFounding: false }).where(eq(schema.orgs.id, who.orgId));
+    });
+
+    it("an unfinished subscription at the wrong price is replaced, and the old one cancelled", async () => {
+      const who = await newOrg("sub-reprice");
+      const old = await withSub(who.orgId, "created"); // list price
+      await db.update(schema.orgs).set({ isFounding: true }).where(eq(schema.orgs.id, who.orgId));
+      const { rz, calls } = fakeRazorpay();
+      const r = await subscribe(db, rz, CFG, who);
+      expect(r.existing).toBe(false);
+      expect(calls.map((c) => c.op)).toEqual(["fetch", "create", "cancel"]);
+      expect(calls[2].args).toEqual({ id: old, atCycleEnd: false });
+      expect(await subRow(who.orgId)).toMatchObject({ razorpaySubscriptionId: r.subscriptionId, variant: "founding", status: "created" });
+      // The old subscription's cancelled webhook finds another current subscription: nothing changes.
+      const [eid, env] = event("subscription.cancelled", ent(old, who.orgId, { status: "cancelled" }));
+      expect(await handleWebhook(db, eid, env)).toBe("skipped");
+      expect((await orgRow(who.orgId)).foundingLapsedAt).toBeNull();
+      await db.update(schema.orgs).set({ isFounding: false }).where(eq(schema.orgs.id, who.orgId));
+    });
+
+    it("an unfinished subscription Razorpay has expired is replaced (nothing to cancel)", async () => {
+      const who = await newOrg("sub-expired");
+      const old = await withSub(who.orgId, "created");
+      const { rz, calls } = fakeRazorpay({ [old]: "expired" });
+      const r = await subscribe(db, rz, CFG, who);
+      expect(r.existing).toBe(false);
+      expect(calls.map((c) => c.op)).toEqual(["fetch", "create"]);
+    });
+
+    it("authorised at Razorpay before the webhook arrived: never a second subscription", async () => {
+      const who = await newOrg("sub-early");
+      const old = await withSub(who.orgId, "created");
+      const { rz, calls } = fakeRazorpay({ [old]: "authenticated" });
+      expect(await subscribe(db, rz, CFG, who)).toMatchObject({ subscriptionId: old, existing: true });
+      expect(calls.map((c) => c.op)).toEqual(["fetch"]);
+    });
+
+    it("halted: subscribing again replaces it and cancels the old one at Razorpay", async () => {
+      const who = await newOrg("sub-halted");
+      const old = await withSub(who.orgId, "halted");
+      const { rz, calls } = fakeRazorpay();
+      const r = await subscribe(db, rz, CFG, who);
+      expect(r.existing).toBe(false);
+      expect(calls.map((c) => c.op)).toEqual(["create", "cancel"]);
+      expect(calls[1].args).toEqual({ id: old, atCycleEnd: false });
+    });
+
+    it("live subscriptions are returned without calling Razorpay", async () => {
+      for (const status of ["authenticated", "active", "pending"] as const) {
+        const who = await newOrg(`sub-live-${status}`);
+        const id = await withSub(who.orgId, status);
+        const { rz, calls } = fakeRazorpay();
+        expect(await subscribe(db, rz, CFG, who)).toMatchObject({ subscriptionId: id, existing: true });
+        expect(calls).toEqual([]);
+      }
     });
 
     it("a cancelled subscription is replaced by a new one; a lapsed founding org pays the list price", async () => {
@@ -172,6 +232,7 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
       expect(r.subscriptionId).not.toBe(old);
       expect((calls[0].args as { planId: string }).planId).toBe("plan_list");
       expect((await audits(who.orgId))[0].details).toMatchObject({ replaced: old });
+      await db.update(schema.orgs).set({ isFounding: false }).where(eq(schema.orgs.id, who.orgId));
     });
 
     it("verify: the signature uses our stored id; OK → authenticated; bad → error, no change", async () => {
@@ -214,8 +275,15 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
       await withSub(b.orgId, "authenticated");
       expect(await requestCancel(db, rz, b)).toEqual({ atCycleEnd: false });
 
+      const h = await newOrg("cancel-halted");
+      await withSub(h.orgId, "halted");
+      expect(await requestCancel(db, rz, h)).toEqual({ atCycleEnd: false });
+
       const c = await newOrg("cancel-none");
       await expect(requestCancel(db, rz, c)).rejects.toThrow("no subscription");
+      const d = await newOrg("cancel-done");
+      await withSub(d.orgId, "cancelled");
+      await expect(requestCancel(db, rz, d)).rejects.toThrow("no subscription");
     });
   });
 
@@ -285,6 +353,7 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
       expect(org).toMatchObject({ plan: "free", planGraceUntil: new Date(1_802_592_000_000), isFounding: true });
       expect(org.foundingLapsedAt?.getTime()).toBe(now.getTime());
       expect((await audits(orgId))[0].details).toMatchObject({ founding_lapsed: true, to: "cancelled" });
+      await db.update(schema.orgs).set({ isFounding: false }).where(eq(schema.orgs.id, orgId));
     });
 
     it("cancelled before any cycle: no grace", async () => {
@@ -408,8 +477,7 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
       const a = await newOrg("inv-a");
       const b = await newOrg("inv-b");
       const code = await newCode();
-      // Make room if earlier tests left the cap full (other test files clean up after themselves).
-      if ((await foundingPlacesUsed(db)) >= FOUNDING_CAP) return;
+      expect(await foundingPlacesUsed(db)).toBeLessThan(FOUNDING_CAP);
       expect(await redeemFoundingInvite(db, a, code)).toBe("ok");
       expect((await orgRow(a.orgId)).isFounding).toBe(true);
       expect(await redeemFoundingInvite(db, a, code)).toBe("yours");
@@ -457,6 +525,10 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
       // Idempotent.
       await lapseFoundingAfterHalt(db);
       expect(await audits(due.orgId)).toHaveLength(1);
+      await db
+        .update(schema.orgs)
+        .set({ isFounding: false })
+        .where(inArray(schema.orgs.id, [due.orgId, inGrace.orgId, reactivated.orgId]));
     });
   });
 });

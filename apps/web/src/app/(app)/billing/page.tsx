@@ -6,7 +6,7 @@ import { formatDay } from "@/lib/format";
 import { razorpayLink } from "@/lib/plan-banner";
 import { FREE_FEATURES, PRO_FEATURES, formatInr } from "@/lib/plans-copy";
 import { requirePageAccess } from "@/server/access";
-import { OPEN_STATUSES, foundingPriceApplies, getBillingState } from "@/server/billing-service";
+import { LIVE_STATUSES, cancelMode, foundingPriceApplies, getBillingState } from "@/server/billing-service";
 import { razorpayConfig } from "@/server/razorpay";
 
 export const metadata: Metadata = { title: "Billing" };
@@ -33,10 +33,10 @@ export default async function BillingPage() {
   const founding = foundingPriceApplies(state.org);
   const price = formatInr(founding ? PRICES_INR.founding : PRICES_INR.pro);
   const sub = state.subscription;
-  const open = sub && OPEN_STATUSES.includes(sub.status) ? sub : null;
+  const live = sub && LIVE_STATUSES.includes(sub.status) ? sub : null;
   const trialLeft = state.org.trialEndsAt && state.org.trialEndsAt > now ? state.org.trialEndsAt : null;
-  const canSubscribe = (!open || open.status === "created") && state.org.plan !== "enterprise";
-  const canCancel = open && open.status !== "created" && !open.cancelAtCycleEnd;
+  const canSubscribe = !live && state.org.plan !== "enterprise";
+  const mode = sub && sub.status !== "created" && !sub.cancelAtCycleEnd ? cancelMode(sub.status) : null;
   const payLink = sub?.status === "pending" || sub?.status === "halted" ? razorpayLink(sub.shortUrl) : null;
 
   return (
@@ -46,7 +46,7 @@ export default async function BillingPage() {
       <dl className="divide-y divide-line rounded-lg border border-line bg-panel text-sm" data-testid="billing-summary">
         <Row label="Plan">
           {PLAN_NAME[state.effectivePlan]}
-          {trialLeft && state.org.plan === "free" && !open && ` (trial until ${formatDay(trialLeft.toISOString())})`}
+          {trialLeft && state.org.plan === "free" && !live && ` (trial until ${formatDay(trialLeft.toISOString())})`}
         </Row>
         {sub && <Row label="Subscription">{STATUS_TEXT[sub.status] ?? sub.status}</Row>}
         {sub?.currentEnd && (
@@ -104,8 +104,11 @@ export default async function BillingPage() {
                 Update payment method
               </a>
             )}
-            {canCancel && (
-              <CancelSubscriptionButton currentEnd={open.currentEnd?.toISOString() ?? null} founding={open.variant === "founding"} />
+            {sub && mode && (
+              <CancelSubscriptionButton
+                ends={mode === "cycle_end" && sub.currentEnd ? sub.currentEnd.toISOString() : sub.status === "halted" ? "now" : "not_started"}
+                founding={founding}
+              />
             )}
           </>
         )}

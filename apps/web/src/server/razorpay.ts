@@ -75,6 +75,7 @@ export interface CreateSubscriptionParams {
 /** What billing needs from Razorpay. Injected, so tests and CI never call the real API. */
 export interface RazorpayClient {
   createSubscription(p: CreateSubscriptionParams): Promise<RazorpaySubscription>;
+  fetchSubscription(id: string): Promise<RazorpaySubscription>;
   cancelSubscription(id: string, atCycleEnd: boolean): Promise<RazorpaySubscription>;
 }
 
@@ -95,13 +96,13 @@ const ID_RE = /^[A-Za-z0-9_]{1,64}$/;
 /** Basic auth with key id and secret; 10 s timeout. Errors carry Razorpay's description only. */
 export function httpRazorpayClient(cfg: Pick<RazorpayConfig, "keyId" | "keySecret">, fetchImpl: typeof fetch = fetch): RazorpayClient {
   const auth = `Basic ${Buffer.from(`${cfg.keyId}:${cfg.keySecret}`).toString("base64")}`;
-  async function call(path: string, body: unknown): Promise<RazorpaySubscription> {
+  async function call(path: string, body?: unknown): Promise<RazorpaySubscription> {
     let res: Response;
     try {
       res = await fetchImpl(`${API}${path}`, {
-        method: "POST",
-        headers: { authorization: auth, "content-type": "application/json" },
-        body: JSON.stringify(body),
+        method: body === undefined ? "GET" : "POST",
+        headers: body === undefined ? { authorization: auth } : { authorization: auth, "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
         redirect: "error",
       });
@@ -129,6 +130,10 @@ export function httpRazorpayClient(cfg: Pick<RazorpayConfig, "keyId" | "keySecre
         notes: { org_id: p.orgId },
         ...(p.startAt !== undefined ? { start_at: p.startAt } : {}),
       }),
+    fetchSubscription: (id) => {
+      if (!ID_RE.test(id)) return Promise.reject(new RazorpayError(400, "Bad subscription id."));
+      return call(`/subscriptions/${id}`);
+    },
     cancelSubscription: (id, atCycleEnd) => {
       if (!ID_RE.test(id)) return Promise.reject(new RazorpayError(400, "Bad subscription id."));
       return call(`/subscriptions/${id}/cancel`, { cancel_at_cycle_end: atCycleEnd });

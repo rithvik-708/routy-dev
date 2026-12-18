@@ -118,12 +118,20 @@ export function SubscribeButton({ email, label }: { email: string; label: string
   );
 }
 
-/** 2.10.3 step 5, with the confirm text (founding: the price is lost). */
-export function CancelSubscriptionButton({ currentEnd, founding }: { currentEnd: string | null; founding: boolean }) {
+/**
+ * 2.10.3 step 5, with the confirm text. `ends`: the paid-until date (cancel at the cycle end),
+ * "not_started" or "now" (halted). Founding orgs lose the price on any cancel (2.10.4).
+ */
+export function CancelSubscriptionButton({ ends, founding }: { ends: string; founding: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const until = currentEnd ? `Pro stays on until ${formatDay(currentEnd)}.` : "Your subscription hasn't started yet, so it ends now.";
+  const until =
+    ends === "not_started"
+      ? "Your subscription hasn't started yet, so it ends now."
+      : ends === "now"
+        ? "Your subscription ends now."
+        : `Pro stays on until ${formatDay(ends)}.`;
   const description = founding ? `${until} Founding price is lost if you cancel.` : until;
   return (
     <Dialog onOpenChange={() => setError(null)}>

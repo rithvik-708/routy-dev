@@ -109,6 +109,10 @@ describe("httpRazorpayClient (fake fetch; never the real API)", () => {
     expect(fetchImpl.mock.calls[1][0]).toBe("https://api.razorpay.com/v1/subscriptions/sub_1/cancel");
     expect(JSON.parse(String(fetchImpl.mock.calls[1][1]?.body))).toEqual({ cancel_at_cycle_end: true });
     await expect(rz.cancelSubscription("../x", true)).rejects.toBeInstanceOf(RazorpayError);
+    await rz.fetchSubscription("sub_1");
+    expect(fetchImpl.mock.calls[2][0]).toBe("https://api.razorpay.com/v1/subscriptions/sub_1");
+    expect(fetchImpl.mock.calls[2][1]).toMatchObject({ method: "GET", body: undefined });
+    await expect(rz.fetchSubscription("sub_1/../x")).rejects.toBeInstanceOf(RazorpayError);
   });
 
   it("errors carry Razorpay's description, never the secret", async () => {
