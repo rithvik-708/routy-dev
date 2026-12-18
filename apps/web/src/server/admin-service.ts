@@ -32,6 +32,7 @@ export interface AdminOrg {
   effectivePlan: Plan;
   plan: Plan;
   trialEndsAt: Date | null;
+  planGraceUntil: Date | null;
   isFounding: boolean;
   foundingLapsedAt: Date | null;
   subscriptionStatus: string | null;
@@ -57,6 +58,7 @@ export async function listAdminOrgs(db: Db, opts: { search?: string; limit?: num
       effectivePlan: orgEffectivePlan.effectivePlan,
       plan: orgs.plan,
       trialEndsAt: orgs.trialEndsAt,
+      planGraceUntil: orgs.planGraceUntil,
       isFounding: orgs.isFounding,
       foundingLapsedAt: orgs.foundingLapsedAt,
       subscriptionStatus: billingSubscriptions.status,

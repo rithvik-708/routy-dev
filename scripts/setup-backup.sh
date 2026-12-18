@@ -4,6 +4,7 @@
 # the first deploy (docs/DEPLOY.md); re-running it is safe and updates the job. It creates:
 #   - the private bucket gs://{PROJECT_ID}-routy-backups (asia-south1), objects deleted after 14 days;
 #   - the service account routy-backup (may write to that bucket and read the DB URL secret only);
+#   - read access on the bucket for routy-web (the /admin backup line);
 #   - the Cloud Run Job routy-backup (scripts/backup/Dockerfile running scripts/backup-db.sh);
 #   - the Cloud Scheduler job routy-backup-nightly at 02:00 IST, run as routy-scheduler.
 # Keep it after Supabase moves to Pro: it costs almost nothing and is a second copy.
@@ -18,6 +19,7 @@ DB_SECRET="${DB_SECRET:-routy-web-database-url}"
 JOB="routy-backup"
 JOB_SA="routy-backup@${PROJECT_ID}.iam.gserviceaccount.com"
 SCHEDULER_SA="routy-scheduler@${PROJECT_ID}.iam.gserviceaccount.com"
+WEB_SA="${WEB_SA:-routy-web@${PROJECT_ID}.iam.gserviceaccount.com}"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/${JOB}:latest"
 
 command -v gcloud >/dev/null || die "gcloud is not installed"
@@ -49,6 +51,9 @@ gcloud storage buckets add-iam-policy-binding "$BUCKET" --project "$PROJECT_ID" 
   --member "serviceAccount:${JOB_SA}" --role roles/storage.objectUser >/dev/null
 gcloud secrets add-iam-policy-binding "$DB_SECRET" --project "$PROJECT_ID" \
   --member "serviceAccount:${JOB_SA}" --role roles/secretmanager.secretAccessor >/dev/null
+# The dashboard's /admin database card lists the bucket to show the last backup (2.5.11).
+gcloud storage buckets add-iam-policy-binding "$BUCKET" --project "$PROJECT_ID" \
+  --member "serviceAccount:${WEB_SA}" --role roles/storage.objectViewer >/dev/null
 
 echo "== image ${IMAGE}"
 docker build --platform linux/amd64 -f scripts/backup/Dockerfile -t "$IMAGE" scripts

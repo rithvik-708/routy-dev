@@ -14,6 +14,7 @@ import {
   setTrialEnd,
   trialEndFromDate,
 } from "@/server/admin-service";
+import { clearGrace, reencryptCredentials, setFounding } from "@/server/admin-ops";
 import { UserError } from "@/server/errors";
 
 /**
@@ -75,5 +76,26 @@ export async function createInviteAction(input: { note: string }): Promise<Admin
   return asAdmin("create invite", async (admin) => {
     const { code } = await createInviteCode(getDb(), admin, input.note ?? "");
     return { ok: true, link: `${origins().appOrigin}/invite/${code}` };
+  });
+}
+
+export async function clearGraceAction(input: { orgId: string }): Promise<AdminResult> {
+  return asAdmin("clear grace", async (admin) => {
+    checkId(input.orgId, "org");
+    return { ok: true, ...(await clearGrace(getDb(), admin, input.orgId)) };
+  });
+}
+
+export async function setFoundingAction(input: { orgId: string; founding: boolean }): Promise<AdminResult> {
+  return asAdmin("set founding", async (admin) => {
+    checkId(input.orgId, "org");
+    return { ok: true, ...(await setFounding(getDb(), admin, input.orgId, input.founding === true)) };
+  });
+}
+
+export async function reencryptAction(): Promise<AdminResult<{ reencrypted: number; failed: number; projects: number }>> {
+  return asAdmin("re-encrypt credentials", async (admin) => {
+    const r = await reencryptCredentials(getDb(), admin);
+    return { ok: true, changed: r.reencrypted > 0, reencrypted: r.reencrypted, failed: r.failed, projects: r.projects };
   });
 }
