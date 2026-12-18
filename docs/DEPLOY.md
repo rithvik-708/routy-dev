@@ -59,7 +59,7 @@ gcloud secrets add-iam-policy-binding routy-cron-secret --project $PROJECT_ID \
 | `CRON_SECRET` | `routy-cron-secret` | `x-cron-secret` for `/api/cron/daily` |
 | `RAZORPAY_KEY_SECRET` | `routy-razorpay-key-secret` | optional until billing (DB-9) |
 | `RAZORPAY_WEBHOOK_SECRET` | `routy-razorpay-webhook-secret` | optional until billing (DB-9) |
-| `RESEND_API_KEY` | `routy-resend-api-key` | optional; emails are skipped without it |
+| `RESEND_API_KEY` | `routy-resend-api-key` | optional; the five transactional emails (2.16) are skipped, with a log line, without it or `ROUTY_EMAIL_DOMAIN` |
 
 `SUPABASE_SERVICE_ROLE_KEY` is **not used**. Don't create it.
 
@@ -84,6 +84,7 @@ gcloud secrets add-iam-policy-binding routy-cron-secret --project $PROJECT_ID \
 | `DATABASE_STATEMENT_TIMEOUT_MS` | `10000`; must match the role's `statement_timeout` (checked at startup) |
 | `ROUTY_BACKUP_BUCKET` | `gs://$PROJECT_ID-routy-backups` (the script's default); `/admin` shows the last backup from it |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_PLAN_ID_LIST`, `RAZORPAY_PLAN_ID_FOUNDING` | optional until billing (DB-9) |
+| `ROUTY_EMAIL_DOMAIN` | optional; e.g. `routy.dev`. Emails go from `Routy <hello@{domain}>`; verify the domain in Resend first (Resend answers 403 for an unverified one) |
 
 `ROUTY_ALLOW_PRIVATE_UPSTREAMS` is for development only. The app refuses to start with it in production.
 
@@ -111,7 +112,7 @@ Rollback: `gcloud run services update-traffic routy-web --to-revisions <previous
 
 ## Scheduler jobs and uptime checks (once)
 
-**Daily cron (2.11)** `POST {APP_ORIGIN}/api/cron/daily` at 03:30 UTC (09:00 IST). It deletes device codes expired over a day ago, marks expired CLI tokens, erases credentials of projects deleted over 30 days ago (C14) and lapses the founding price of an org whose payment stayed failed past its grace (2.10.4). The emails (DB-11) add their tasks to the same endpoint.
+**Daily cron (2.11)** `POST {APP_ORIGIN}/api/cron/daily` at 03:30 UTC (09:00 IST). It deletes device codes expired over a day ago, marks expired CLI tokens, erases credentials of projects deleted over 30 days ago (C14), lapses the founding price of an org whose payment stayed failed past its grace (2.10.4) and, when email is set up, sends the "trial ends in 4 days" and "trial ended" emails (2.16).
 
 ```sh
 gcloud scheduler jobs create http routy-daily --project $PROJECT_ID --location $REGION \

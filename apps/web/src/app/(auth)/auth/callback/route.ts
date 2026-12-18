@@ -4,7 +4,10 @@ import { getDb } from "@/db/client";
 import { safeNextPath } from "@/lib/safe-next";
 import { NEXT_COOKIE, SIGNED_IN_HINT_COOKIE, appOrigin, signedInHintOptions } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { welcomeEmail } from "@/lib/emails";
+import { origins } from "@/lib/origins";
 import { ensureAccount } from "@/server/account";
+import { mailerFromEnv } from "@/server/email";
 
 const to = (path: string) => NextResponse.redirect(new URL(path, appOrigin()));
 
@@ -29,12 +32,19 @@ export async function GET(request: Request) {
   const meta = user.user_metadata ?? {};
   const name = typeof meta.full_name === "string" ? meta.full_name : typeof meta.name === "string" ? meta.name : null;
   let hasProjects: boolean;
+  let orgCreated: boolean;
   try {
-    ({ hasProjects } = await ensureAccount(getDb(), { id: user.id, email: user.email, name }));
+    ({ hasProjects, orgCreated } = await ensureAccount(getDb(), { id: user.id, email: user.email, name }));
   } catch (e) {
     console.error("auth callback: account setup failed:", e instanceof Error ? e.message : e);
     await supabase.auth.signOut();
     return to("/login?error=account");
+  }
+
+  // Welcome email on the first sign-in (2.16). Waits at most 3 s; never blocks sign-in on it.
+  if (orgCreated) {
+    const sent = mailerFromEnv().send([user.email], welcomeEmail(origins()), `welcome:${user.id}`);
+    await Promise.race([sent, new Promise((r) => setTimeout(r, 3000))]);
   }
 
   const store = await cookies();

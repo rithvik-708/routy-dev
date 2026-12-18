@@ -1,4 +1,6 @@
 import { getDb } from "@/db/client";
+import { appOrigin } from "@/lib/supabase/config";
+import { emailConfig, resendMailer } from "@/server/email";
 import { cronSecretMatches, runDailyMaintenance } from "@/server/maintenance";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +12,8 @@ export async function POST(request: Request) {
   }
   const started = Date.now();
   try {
-    const result = await runDailyMaintenance(getDb());
+    const email = emailConfig(process.env);
+    const result = await runDailyMaintenance(getDb(), { mailer: email ? resendMailer(email) : null, appOrigin: appOrigin() });
     console.info(`cron daily: ${JSON.stringify(result)} in ${Date.now() - started} ms`);
     return Response.json({ ok: true, ...result });
   } catch (e) {

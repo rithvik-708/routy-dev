@@ -6,6 +6,7 @@ import { lockFounding } from "./admin-ops";
 import { foundingPlacesUsed } from "./admin-service";
 import { writeAudit } from "./audit";
 import { UserError } from "./errors";
+import type { BillingTransition } from "./emails-service";
 import { notifyControl } from "./notify";
 import { type RazorpayClient, type RazorpayConfig, type RazorpaySubscription, checkoutSignatureValid, fromEpoch } from "./razorpay";
 
@@ -316,21 +317,22 @@ export async function handleWebhook(
   db: Db,
   eventId: string,
   envelope: WebhookEnvelope,
-  opts: { planIdFounding?: string; now?: Date } = {},
+  opts: { planIdFounding?: string; now?: Date; afterCommit?: (t: BillingTransition) => Promise<unknown> } = {},
 ): Promise<WebhookOutcome> {
   const eventType = typeof envelope.event === "string" ? envelope.event.slice(0, 100) : "unknown";
   await db.insert(billingEvents).values({ eventId, eventType, payload: envelope }).onConflictDoNothing();
+  let applied: Applied;
   try {
-    return await db.transaction(async (tx) => {
+    applied = await db.transaction(async (tx): Promise<Applied> => {
       const [ev] = await tx
         .select({ processedAt: billingEvents.processedAt })
         .from(billingEvents)
         .where(eq(billingEvents.eventId, eventId))
         .for("update");
-      if (ev?.processedAt) return "duplicate";
-      const outcome = await applyEvent(tx, eventId, eventType, envelope, opts.planIdFounding, opts.now ?? new Date());
+      if (ev?.processedAt) return { outcome: "duplicate" };
+      const r = await applyEvent(tx, eventId, eventType, envelope, opts.planIdFounding, opts.now ?? new Date());
       await tx.update(billingEvents).set({ processedAt: new Date(), error: null }).where(eq(billingEvents.eventId, eventId));
-      return outcome;
+      return r;
     });
   } catch (e) {
     const message = (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -343,6 +345,18 @@ export async function handleWebhook(
     if (!(e instanceof PermanentWebhookError)) throw e;
     return "failed";
   }
+  // After the commit (e.g. emails): a failure here never undoes or retries the event.
+  if (applied.transition && opts.afterCommit) {
+    await opts.afterCommit(applied.transition).catch((e: unknown) => {
+      console.error(`razorpay webhook ${eventId}: after-commit step failed: ${e instanceof Error ? e.message : e}`);
+    });
+  }
+  return applied.outcome;
+}
+
+interface Applied {
+  outcome: WebhookOutcome;
+  transition?: BillingTransition;
 }
 
 async function applyEvent(
@@ -352,13 +366,13 @@ async function applyEvent(
   env: WebhookEnvelope,
   planIdFounding: string | undefined,
   now: Date,
-): Promise<WebhookOutcome> {
+): Promise<Applied> {
   if (eventType === "payment.failed") {
     console.info(`razorpay webhook ${eventId}: payment.failed (logged only)`);
-    return "ignored";
+    return { outcome: "ignored" };
   }
   const t = TRANSITIONS[eventType];
-  if (!t) return "ignored"; // unknown or informational (e.g. subscription.updated): stored, 200
+  if (!t) return { outcome: "ignored" }; // unknown or informational (e.g. subscription.updated): stored, 200
   const entity = env.payload?.subscription?.entity;
   if (!entity || typeof entity.id !== "string") throw new PermanentWebhookError("no subscription entity in the payload");
 
@@ -374,18 +388,18 @@ async function applyEvent(
 
   if (sub && sub.razorpaySubscriptionId !== entity.id) {
     console.info(`razorpay webhook ${eventId}: ${eventType} for ${entity.id}, not the org's current subscription; skipped`);
-    return "skipped";
+    return { outcome: "skipped" };
   }
   // Razorpay doesn't promise delivery order. An event older than one already applied to this
   // subscription is stored and skipped (created_at has one-second resolution, so equal = apply).
   const createdAt = typeof env.created_at === "number" ? env.created_at : null;
   if (createdAt !== null && (await newestAppliedAt(tx, entity.id, eventId)) > createdAt) {
     console.info(`razorpay webhook ${eventId}: ${eventType} arrived after a newer event; skipped`);
-    return "skipped";
+    return { outcome: "skipped" };
   }
   if (eventType === "subscription.paused") {
     console.info(`razorpay webhook ${eventId}: subscription ${entity.id} paused (logged only)`);
-    return "ignored";
+    return { outcome: "ignored" };
   }
 
   if (!sub) {
@@ -451,7 +465,20 @@ async function applyEvent(
       },
     });
   }
-  return "processed";
+  const grace = "planGraceUntil" in orgSet ? (orgSet.planGraceUntil ?? null) : org.grace;
+  return {
+    outcome: "processed",
+    transition: {
+      eventId,
+      orgId,
+      subscriptionId: entity.id,
+      from: fromStatus,
+      to: toStatus,
+      graceUntil: grace,
+      currentEnd,
+      shortUrl: entity.short_url ?? sub.shortUrl,
+    },
+  };
 }
 
 /** The org: `notes.org_id` when it names an org, else the row holding this subscription id. */
