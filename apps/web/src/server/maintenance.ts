@@ -2,12 +2,14 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/db/types";
 import { writeAudit } from "./audit";
+import type { Mailer } from "./email";
+import { type TrialEmailResult, sendTrialEmails } from "./emails-service";
 import { notifyControl } from "./notify";
 
 /**
  * The daily cron (spec 2.11), called by Cloud Scheduler at 03:30 UTC with `x-cron-secret`.
- * Every task is idempotent: running it twice, or a day late, does no harm. The trial emails
- * (2.16) arrive with DB-11.
+ * Every task is idempotent: running it twice, or a day late, does no harm (emails carry an
+ * idempotency key, 2.16).
  */
 
 /** Constant-time comparison of the `x-cron-secret` header with CRON_SECRET (unset = refuse). */
@@ -22,9 +24,14 @@ export interface MaintenanceResult {
   cli_tokens_marked: number;
   credentials_erased: number;
   founding_lapsed: number;
+  /** Null when email isn't configured (2.16: skipped with a log line). */
+  emails: TrialEmailResult | null;
 }
 
-export async function runDailyMaintenance(db: Db): Promise<MaintenanceResult> {
+export async function runDailyMaintenance(
+  db: Db,
+  opts: { mailer?: Mailer | null; appOrigin?: string; now?: Date } = {},
+): Promise<MaintenanceResult> {
   // Device codes expired more than a day ago.
   const devices = await db.execute(sql`delete from control.device_codes where expires_at < now() - interval '1 day'`);
 
@@ -71,11 +78,17 @@ export async function runDailyMaintenance(db: Db): Promise<MaintenanceResult> {
 
   const lapsed = await lapseFoundingAfterHalt(db);
 
+  // 2.11 / 2.16: trial emails, only when email is configured.
+  let emails: TrialEmailResult | null = null;
+  if (opts.mailer && opts.appOrigin) emails = await sendTrialEmails(db, opts.mailer, opts.appOrigin, opts.now);
+  else console.info("cron daily: trial emails skipped (RESEND_API_KEY or ROUTY_EMAIL_DOMAIN not set)");
+
   return {
     device_codes_deleted: devices.count ?? 0,
     cli_tokens_marked: tokens.count ?? 0,
     credentials_erased: erased,
     founding_lapsed: lapsed,
+    emails,
   };
 }
 

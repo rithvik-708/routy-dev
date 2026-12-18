@@ -1,5 +1,8 @@
 import { getDb } from "@/db/client";
+import { appOrigin } from "@/lib/supabase/config";
 import { type WebhookEnvelope, handleWebhook } from "@/server/billing-service";
+import { mailerFromEnv } from "@/server/email";
+import { sendBillingEmail } from "@/server/emails-service";
 import { webhookSignatureValid } from "@/server/razorpay";
 
 export const dynamic = "force-dynamic";
@@ -31,8 +34,11 @@ export async function POST(request: Request) {
     return bad("Body must be JSON.");
   }
   try {
-    const outcome = await handleWebhook(getDb(), eventId, envelope, {
+    const db = getDb();
+    const outcome = await handleWebhook(db, eventId, envelope, {
       planIdFounding: process.env.RAZORPAY_PLAN_ID_FOUNDING?.trim() || undefined,
+      // Payment failed / subscription active (2.16), once per event.
+      afterCommit: (t) => sendBillingEmail(db, mailerFromEnv(), t, appOrigin()),
     });
     return Response.json({ ok: true, outcome });
   } catch (e) {
