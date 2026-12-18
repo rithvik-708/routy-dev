@@ -88,6 +88,29 @@ test("signed-out visitors keep their destination; admins can open /admin", async
   await page.getByRole("button", { name: "Create code" }).click();
   await expect(page.getByTestId("invite-link")).toHaveText(/\/invite\/[A-Z0-9]{10}$/);
   await expect(page.getByTestId("founding-used")).toHaveText(/^\d+ of 5 founding places used$/);
+
+  // P2 cards: database size, gateway capabilities (the mock), provider key encryption.
+  await expect(page.getByTestId("db-card")).toContainText(/\d+ MB of 500 MB \(Supabase Free\)/);
+  await expect(page.getByTestId("gateway-card")).toContainText("Contract");
+  await expect(page.getByTestId("crypto-card")).toContainText("Current key: v");
+
+  // Founding: mark, then unmark (leaves the shared local DB as it was).
+  await row.getByRole("button", { name: `Manage ${customer}` }).click();
+  await dialog.getByRole("button", { name: "Mark founding" }).click();
+  await expect(page.getByText("Marked founding.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(row.locator("td").nth(6)).toHaveText("✓");
+  await row.getByRole("button", { name: `Manage ${customer}` }).click();
+  await dialog.getByRole("button", { name: "Unmark founding" }).click();
+  await expect(page.getByText("Founding removed.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Audit log, filtered to this org: every admin action above is there.
+  const orgId = await row.getAttribute("data-org");
+  await page.goto(`/admin/audit?org=${orgId}`);
+  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+  for (const action of ["admin.trial_extended", "admin.plan_changed", "admin.founding_changed", "org.created"])
+    await expect(page.locator(`tr[data-audit="${action}"]`).first()).toBeVisible();
 });
 
 test("an off-site next is ignored", async ({ page }) => {

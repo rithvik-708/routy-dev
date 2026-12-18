@@ -82,6 +82,7 @@ gcloud secrets add-iam-policy-binding routy-cron-secret --project $PROJECT_ID \
 | `ROUTY_ADMIN_EMAILS` | comma-separated, may open `/admin` |
 | `ROUTY_SUPPORT_EMAIL` | shown on `/account`; use the same address as `{{SUPPORT_EMAIL}}` |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | `10000`; must match the role's `statement_timeout` (checked at startup) |
+| `ROUTY_BACKUP_BUCKET` | `gs://$PROJECT_ID-routy-backups` (the script's default); `/admin` shows the last backup from it |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_PLAN_ID_LIST`, `RAZORPAY_PLAN_ID_FOUNDING` | optional until billing (DB-9) |
 
 `ROUTY_ALLOW_PRIVATE_UPSTREAMS` is for development only. The app refuses to start with it in production.
@@ -134,6 +135,7 @@ PROJECT_ID=<project> scripts/setup-backup.sh
 It creates:
 - the private bucket `gs://$PROJECT_ID-routy-backups` (asia-south1, objects deleted after 14 days);
 - the service account `routy-backup`, which can only write to that bucket and read `routy-web-database-url`;
+- read access on the bucket for `routy-web`, so `/admin` can show the last backup's date and size;
 - the Cloud Run Job `routy-backup`: `scripts/backup-db.sh` runs `pg_dump --schema=control --format=custom` as `routy_dashboard`, gzips it and uploads `control/YYYY-MM-DD.dump.gz`;
 - the Cloud Scheduler job `routy-backup-nightly` at 02:00 IST.
 

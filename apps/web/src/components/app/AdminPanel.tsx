@@ -4,7 +4,10 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   type AdminResult,
+  clearGraceAction,
   createInviteAction,
+  reencryptAction,
+  setFoundingAction,
   setDailyLimitAction,
   setOrgPlanAction,
   setTrialEndAction,
@@ -23,6 +26,7 @@ export interface AdminOrgView {
   effectivePlan: string;
   plan: string;
   trialEndsAt: string | null;
+  planGraceUntil: string | null;
   founding: "yes" | "lapsed" | "no";
   subscriptionStatus: string | null;
   projects: { id: string; name: string; slug: string; dailyRequestLimit: number | null }[];
@@ -126,6 +130,7 @@ function ManageOrg({ org }: { org: AdminOrgView }) {
         <div className="mt-5 grid gap-7">
           <PlanForm org={org} />
           <TrialForm org={org} />
+          <GraceAndFounding org={org} />
           <section className="grid gap-3">
             <h3 className="text-sm font-semibold">Daily request limit per project</h3>
             {org.projects.length === 0 ? (
@@ -204,6 +209,48 @@ function TrialForm({ org }: { org: AdminOrgView }) {
       </form>
       <p className={helpClass}>Runs to the end of that day (IST). A past date ends the trial now.</p>
       <ErrorLine error={error} />
+    </section>
+  );
+}
+
+function GraceAndFounding({ org }: { org: AdminOrgView }) {
+  const grace = useAction();
+  const founding = useAction();
+  return (
+    <section className="grid gap-4">
+      <div className="grid gap-2">
+        <h3 className="text-sm font-semibold">Payment grace</h3>
+        <p className={helpClass}>{org.planGraceUntil ? `Grace until ${formatDayTime(org.planGraceUntil)}.` : "No grace period."}</p>
+        {org.planGraceUntil && (
+          <div>
+            <Button size="sm" disabled={grace.pending} onClick={() => grace.run(() => clearGraceAction({ orgId: org.id }), "Grace cleared.")}>
+              Clear grace
+            </Button>
+          </div>
+        )}
+        <ErrorLine error={grace.error} />
+      </div>
+      <div className="grid gap-2">
+        <h3 className="text-sm font-semibold">Founding</h3>
+        <p className={helpClass}>
+          {org.founding === "no" ? "Not founding." : org.founding === "lapsed" ? "Founding, lapsed." : "Founding price, for life while subscribed."}
+        </p>
+        <div>
+          <Button
+            size="sm"
+            disabled={founding.pending}
+            onClick={() =>
+              founding.run(
+                () => setFoundingAction({ orgId: org.id, founding: org.founding === "no" }),
+                org.founding === "no" ? "Marked founding." : "Founding removed.",
+              )
+            }
+          >
+            {org.founding === "no" ? "Mark founding" : "Unmark founding"}
+          </Button>
+        </div>
+        <ErrorLine error={founding.error} />
+      </div>
     </section>
   );
 }
@@ -311,5 +358,30 @@ export function AdminInvites({ used, cap, invites }: { used: number; cap: number
         </div>
       )}
     </section>
+  );
+}
+
+export function ReencryptButton({ pending: stale }: { pending: number }) {
+  const { pending, error, run } = useAction();
+  const [last, setLast] = useState<string | null>(null);
+  return (
+    <div className="grid gap-2">
+      <div>
+        <Button
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            run(() => reencryptAction(), "Re-encryption finished.", (r) =>
+              setLast(`${r.reencrypted} re-encrypted across ${r.projects} project(s)${r.failed ? `, ${r.failed} could not be decrypted` : ""}.`),
+            )
+          }
+        >
+          {pending ? "Re-encrypting…" : "Re-encrypt credentials"}
+        </Button>
+      </div>
+      <p className={helpClass}>{stale === 0 ? "Every credential is on the current key." : `${stale} credential(s) on an older key.`}</p>
+      {last && <p className="text-sm">{last}</p>}
+      <ErrorLine error={error} />
+    </div>
   );
 }
