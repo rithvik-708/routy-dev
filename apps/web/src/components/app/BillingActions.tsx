@@ -64,7 +64,8 @@ function useCheckout(endpoint: string, email: string) {
   const open = () =>
     start(async () => {
       setError(null);
-      const r = await post<{ subscription_id: string; key_id: string }>(endpoint, {});
+      // The switch endpoint also says when the founding price starts.
+      const r = await post<{ subscription_id: string; key_id: string; starts_at?: string }>(endpoint, {});
       if (!r.ok) return setError(r.error);
       try {
         await loadCheckout();
@@ -87,8 +88,11 @@ function useCheckout(endpoint: string, email: string) {
             razorpay_signature: resp.razorpay_signature,
           });
           if (!v.ok) return setError(v.error);
-          const msg = v.data.switched
-            ? `Done. Your founding price starts ${formatDay(v.data.starts_at)}; Pro stays on until then.`
+          // A switch the webhook already completed verifies as an ordinary subscription, so
+          // the switch endpoint's own start date is used then.
+          const switchStart = v.data.switched ? v.data.starts_at : r.data.starts_at;
+          const msg = switchStart
+            ? `Done. Your founding price starts ${formatDay(switchStart)}; Pro stays on until then.`
             : `You're subscribed. Pro starts ${formatDay(v.data.starts_at)}.`;
           setDone(msg);
           toast.success(msg);

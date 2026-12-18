@@ -121,7 +121,13 @@ export default async function BillingPage() {
             )}
             {sub && mode && (
               <CancelSubscriptionButton
-                ends={mode === "cycle_end" && sub.currentEnd ? sub.currentEnd.toISOString() : sub.status === "halted" ? "now" : "not_started"}
+                ends={
+                  (mode === "cycle_end" || sub.status === "authenticated") && sub.currentEnd && sub.currentEnd > now
+                    ? sub.currentEnd.toISOString()
+                    : sub.status === "halted"
+                      ? "now"
+                      : "not_started"
+                }
                 founding={founding && sub.variant === "founding"}
               />
             )}

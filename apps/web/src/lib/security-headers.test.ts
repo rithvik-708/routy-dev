@@ -15,9 +15,10 @@ describe("security headers (2.1)", () => {
     expect(contentSecurityPolicy({ NODE_ENV: "development" })).toContain("'unsafe-eval'");
   });
 
-  it("ROUTY_CSP_REPORT_ONLY=1: /billing reports the full policy and enforces only frame-ancestors", () => {
+  it("ROUTY_CSP_REPORT_ONLY=1: every page reports the full policy and enforces only frame-ancestors", () => {
     const rules = securityHeaderRules({ ...prod, ROUTY_CSP_REPORT_ONLY: "1" });
-    expect(rules.map((r) => r.source)).toEqual(["/:path*", "/billing"]);
+    // The later rule's headers override the earlier one's with the same key (Next.js headers()).
+    expect(rules.map((r) => r.source)).toEqual(["/:path*", "/:path*"]);
     const billing = Object.fromEntries(rules[1].headers.map((h) => [h.key, h.value]));
     expect(billing["Content-Security-Policy"]).toBe("frame-ancestors 'none'");
     expect(billing["Content-Security-Policy-Report-Only"]).toBe(`${contentSecurityPolicy(prod)}; report-uri /api/csp-report`);

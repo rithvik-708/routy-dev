@@ -242,7 +242,7 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
       const subId = await withSub(who.orgId, "created");
       const sig = hmacSha256Hex(KEY_SECRET, `pay_1|${subId}`);
       await expect(
-        verifyCheckout(db, KEY_SECRET, who, { paymentId: "pay_1", subscriptionId: subId, signature: sig.replace(/.$/, "0") }),
+        verifyCheckout(db, KEY_SECRET, who, { paymentId: "pay_1", subscriptionId: subId, signature: sig.slice(0, -1) + (sig.endsWith("0") ? "1" : "0") }),
       ).rejects.toBeInstanceOf(UserError);
       // A valid signature for some other subscription id is refused too.
       const other = hmacSha256Hex(KEY_SECRET, "pay_1|sub_other");
@@ -647,6 +647,123 @@ describe.skipIf(!URL_)("DB-9 billing (database)", () => {
       await expect(switchToFounding(db, rz, SW_CFG, b)).rejects.toThrow("no list-price subscription");
       expect(calls).toEqual([]);
       await unfound(b.orgId);
+    });
+
+    /** An active list subscription with a switch started (Checkout opened for the founding one). */
+    async function switching(label: string) {
+      const who = await newOrg(label);
+      const currentEnd = new Date(Math.floor((Date.now() + 10 * DAY) / 1000) * 1000);
+      const old = await withSub(who.orgId, "active", { currentEnd });
+      await founding(who.orgId, { plan: "pro" });
+      const remote: Record<string, Partial<RazorpaySubscription>> = {};
+      const { rz } = fakeRazorpay(remote);
+      const r = await switchToFounding(db, rz, SW_CFG, who);
+      const startAt = currentEnd.getTime() / 1000;
+      const notes = { org_id: who.orgId, switch_from: old };
+      const newEnt = (extra: Record<string, unknown> = {}) =>
+        ent(r.subscriptionId, who.orgId, {
+          plan_id: "plan_founding",
+          notes,
+          status: "authenticated",
+          current_start: null,
+          current_end: null,
+          start_at: startAt,
+          ...extra,
+        });
+      return { who, old, newId: r.subscriptionId, currentEnd, startAt, notes, newEnt, rz, remote };
+    }
+    const FOUNDING_OPTS = { planIdFounding: "plan_founding" };
+
+    it("the webhook completes a switch the browser never confirmed; a late verify changes nothing", async () => {
+      const { who, old, newId, currentEnd, startAt, notes, newEnt, rz, remote } = await switching("switch-webhook");
+
+      const [e1, authenticated] = event("subscription.authenticated", newEnt());
+      expect(await handleWebhook(db, e1, authenticated, FOUNDING_OPTS)).toBe("processed");
+      expect(await subRow(who.orgId)).toMatchObject({
+        razorpaySubscriptionId: newId,
+        razorpayPlanId: "plan_founding",
+        variant: "founding",
+        status: "authenticated",
+        cancelAtCycleEnd: false,
+        currentEnd, // the paid list month: Pro is kept until then if the founding one is cancelled
+      });
+      expect(await orgRow(who.orgId)).toMatchObject({ plan: "pro", foundingLapsedAt: null });
+
+      // The browser comes back after the webhook: an ordinary verify of the stored id, no change.
+      remote[newId] = { status: "authenticated", plan_id: "plan_founding", notes, start_at: startAt };
+      const p = { paymentId: "pay_late", subscriptionId: newId, signature: hmacSha256Hex(KEY_SECRET, `pay_late|${newId}`) };
+      const v = await verifyCheckout(db, KEY_SECRET, who, p, new Date(), { rz, planIdFounding: "plan_founding" });
+      expect(v.switched).toBe(false);
+      expect((await subRow(who.orgId)).status).toBe("authenticated");
+
+      // The old one's cancellation is skipped; the founding one's first charge applies.
+      const [e2, cancelled] = event("subscription.cancelled", ent(old, who.orgId, { status: "cancelled" }), 1_800_000_100);
+      expect(await handleWebhook(db, e2, cancelled, FOUNDING_OPTS)).toBe("skipped");
+      const [e3, activated] = event(
+        "subscription.activated",
+        newEnt({ status: "active", current_start: startAt, current_end: startAt + 30 * 86_400 }),
+        1_800_000_200,
+      );
+      expect(await handleWebhook(db, e3, activated, FOUNDING_OPTS)).toBe("processed");
+      expect(await subRow(who.orgId)).toMatchObject({ status: "active", variant: "founding" });
+      expect(await orgRow(who.orgId)).toMatchObject({ plan: "pro", foundingLapsedAt: null, planGraceUntil: null });
+      await unfound(who.orgId);
+    });
+
+    it("verify after the webhook moved the row: already switched (the verify switch path)", async () => {
+      const { who, newId, currentEnd, startAt, notes, newEnt, rz, remote } = await switching("switch-race");
+      remote[newId] = { status: "authenticated", plan_id: "plan_founding", notes, start_at: startAt };
+      // The browser sent its verify while the row still held the old id; the webhook wins the lock.
+      const [e1, authenticated] = event("subscription.authenticated", newEnt());
+      const p = { paymentId: "pay_race", subscriptionId: newId, signature: hmacSha256Hex(KEY_SECRET, `pay_race|${newId}`) };
+      const [w, v] = await Promise.all([
+        handleWebhook(db, e1, authenticated, FOUNDING_OPTS),
+        verifyCheckout(db, KEY_SECRET, who, p, new Date(), { rz, planIdFounding: "plan_founding" }),
+      ]);
+      // Whichever takes the row lock first, verify succeeds and the row ends on the founding one.
+      // Verify reports a switch (starting at the list cycle end) unless it read the moved row.
+      expect(w).toBe("processed");
+      expect(v.switched).toBe(v.startsAt.getTime() === currentEnd.getTime());
+      expect(await subRow(who.orgId)).toMatchObject({ razorpaySubscriptionId: newId, variant: "founding", status: "authenticated", currentEnd });
+      await unfound(who.orgId);
+    });
+
+    it("the old list one cancelled before the founding one is seen: Pro ends at the cycle end, then comes back; the founding price stays", async () => {
+      const { who, old, newEnt, startAt, newId } = await switching("switch-late");
+      const [e1, cancelled] = event(
+        "subscription.cancelled",
+        ent(old, who.orgId, { status: "cancelled", current_end: startAt }),
+        1_800_000_100,
+      );
+      expect(await handleWebhook(db, e1, cancelled, FOUNDING_OPTS)).toBe("processed");
+      expect(await orgRow(who.orgId)).toMatchObject({ plan: "free", foundingLapsedAt: null });
+      const [e2, activated] = event(
+        "subscription.activated",
+        newEnt({ status: "active", current_start: startAt, current_end: startAt + 30 * 86_400 }),
+        1_800_000_200,
+      );
+      expect(await handleWebhook(db, e2, activated, FOUNDING_OPTS)).toBe("processed");
+      expect(await subRow(who.orgId)).toMatchObject({ razorpaySubscriptionId: newId, variant: "founding", status: "active" });
+      expect(await orgRow(who.orgId)).toMatchObject({ plan: "pro", planGraceUntil: null, foundingLapsedAt: null });
+      await unfound(who.orgId);
+    });
+
+    it("never adopted: without the founding plan id, from another subscription, at the list price, or on an event that doesn't prove authorisation", async () => {
+      const { who, old, newEnt, notes } = await switching("switch-no-adopt");
+      const tries: [string, Record<string, unknown>, { planIdFounding?: string }][] = [
+        ["subscription.authenticated", newEnt(), {}],
+        ["subscription.authenticated", newEnt({ notes: { ...notes, switch_from: "sub_other" } }), FOUNDING_OPTS],
+        ["subscription.authenticated", newEnt({ plan_id: "plan_list" }), FOUNDING_OPTS],
+        ["subscription.cancelled", newEnt({ status: "cancelled" }), FOUNDING_OPTS],
+        ["subscription.completed", newEnt({ status: "completed" }), FOUNDING_OPTS],
+      ];
+      for (const [type, entity, opts] of tries) {
+        const [eid, env] = event(type, entity);
+        expect(await handleWebhook(db, eid, env, opts)).toBe("skipped");
+      }
+      expect(await subRow(who.orgId)).toMatchObject({ razorpaySubscriptionId: old, variant: "list", status: "active", cancelAtCycleEnd: true });
+      expect(await orgRow(who.orgId)).toMatchObject({ plan: "pro", foundingLapsedAt: null });
+      await unfound(who.orgId);
     });
   });
 });

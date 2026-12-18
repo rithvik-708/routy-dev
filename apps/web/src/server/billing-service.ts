@@ -132,7 +132,7 @@ export async function subscribe(
   const created = await rz.createSubscription({ planId, orgId: who.orgId, startAt });
 
   const result = await db.transaction(async (tx) => {
-    await tx.select({ id: orgs.id }).from(orgs).where(eq(orgs.id, who.orgId)).for("update");
+    await lockOrg(tx, who.orgId);
     const [again] = await tx
       .select({ id: billingSubscriptions.razorpaySubscriptionId, status: billingSubscriptions.status })
       .from(billingSubscriptions)
@@ -177,6 +177,15 @@ export async function subscribe(
   return { subscriptionId: result.subscriptionId, keyId: result.keyId, existing: result.existing };
 }
 
+/**
+ * Every billing transaction locks the org row first, then its subscription row, as the webhook
+ * does. Writing the subscription row first and then an audit row (whose foreign key share-locks
+ * the org) would deadlock against a webhook for the same org.
+ */
+async function lockOrg(tx: DbOrTx, orgId: string): Promise<void> {
+  await tx.select({ id: orgs.id }).from(orgs).where(eq(orgs.id, orgId)).for("update");
+}
+
 /** When Pro starts for a subscription just authorised: its cycle start, else the trial end, else now. */
 export function proStartsAt(state: Pick<BillingState, "org" | "subscription">, now: Date): Date {
   const cs = state.subscription?.currentStart;
@@ -210,6 +219,7 @@ export async function verifyCheckout(
     return verifySwitch(db, sw, who, p.subscriptionId, current.razorpaySubscriptionId, now);
   }
   return db.transaction(async (tx) => {
+    await lockOrg(tx, who.orgId);
     const [sub] = await tx
       .select({ id: billingSubscriptions.razorpaySubscriptionId, status: billingSubscriptions.status })
       .from(billingSubscriptions)
@@ -254,11 +264,14 @@ async function verifySwitch(
     (remote.status === "authenticated" || remote.status === "active");
   if (!ours) throw bad();
   return db.transaction(async (tx) => {
+    await lockOrg(tx, who.orgId);
     const [row] = await tx
-      .select({ id: billingSubscriptions.razorpaySubscriptionId })
+      .select({ id: billingSubscriptions.razorpaySubscriptionId, status: billingSubscriptions.status })
       .from(billingSubscriptions)
       .where(eq(billingSubscriptions.orgId, who.orgId))
       .for("update");
+    // Already moved over by the webhook (adoption): nothing left to do.
+    if (row?.id === newId) return { startsAt: fromEpoch(remote.start_at) ?? now, switched: true };
     if (!row || row.id !== oldId) throw bad();
     await tx
       .update(billingSubscriptions)
@@ -267,8 +280,9 @@ async function verifySwitch(
         razorpayPlanId: sw.planIdFounding,
         variant: "founding",
         status: "authenticated",
+        // currentEnd stays: the list month is paid until then, so cancelling the founding
+        // subscription before it starts still keeps Pro (grace) until that date.
         currentStart: null,
-        currentEnd: null,
         cancelAtCycleEnd: false,
         shortUrl: remote.short_url ?? null,
         updatedAt: new Date(),
@@ -325,6 +339,7 @@ export async function switchToFounding(
     const atCycleEnd = old.status === "active";
     await rz.cancelSubscription(old.razorpaySubscriptionId, atCycleEnd);
     await db.transaction(async (tx) => {
+      await lockOrg(tx, who.orgId);
       await tx
         .update(billingSubscriptions)
         .set({ cancelAtCycleEnd: true, updatedAt: new Date() })
@@ -381,6 +396,7 @@ export async function requestCancel(db: Db, rz: RazorpayClient, who: Actor): Pro
   const atCycleEnd = mode === "cycle_end";
   await rz.cancelSubscription(sub.razorpaySubscriptionId, atCycleEnd);
   await db.transaction(async (tx) => {
+    await lockOrg(tx, who.orgId);
     await tx
       .update(billingSubscriptions)
       .set({ cancelAtCycleEnd: true, updatedAt: new Date() })
@@ -513,6 +529,8 @@ async function applyEvent(
 
   const orgId = await findOrg(tx, entity);
   if (!orgId) throw new PermanentWebhookError(`no org for subscription ${entity.id}`);
+  // Lock order, here and in every billing transaction: the org row, then its subscription row
+  // (see lockOrg).
   const [org] = await tx
     .select({ plan: orgs.plan, grace: orgs.planGraceUntil, isFounding: orgs.isFounding, lapsedAt: orgs.foundingLapsedAt })
     .from(orgs)
@@ -522,8 +540,27 @@ async function applyEvent(
   let [sub] = await tx.select().from(billingSubscriptions).where(eq(billingSubscriptions.orgId, orgId)).for("update");
 
   if (sub && sub.razorpaySubscriptionId !== entity.id) {
-    console.info(`razorpay webhook ${eventId}: ${eventType} for ${entity.id}, not the org's current subscription; skipped`);
-    return { outcome: "skipped" };
+    if (!adoptsSwitch(eventType, entity, sub.razorpaySubscriptionId, orgId, planIdFounding)) {
+      console.info(`razorpay webhook ${eventId}: ${eventType} for ${entity.id}, not the org's current subscription; skipped`);
+      return { outcome: "skipped" };
+    }
+    // A founding subscription replacing this one (switch), authorised but never confirmed by
+    // the browser (tab closed, or Razorpay was slow): move the row over as verify would.
+    [sub] = await tx
+      .update(billingSubscriptions)
+      .set({
+        razorpaySubscriptionId: entity.id,
+        razorpayPlanId: String(entity.plan_id),
+        variant: "founding",
+        status: "created",
+        currentStart: null,
+        cancelAtCycleEnd: false,
+        shortUrl: entity.short_url ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(billingSubscriptions.orgId, orgId))
+      .returning();
+    console.info(`razorpay webhook ${eventId}: adopted ${entity.id} (switch to founding)`);
   }
   // Razorpay doesn't promise delivery order. An event older than one already applied to this
   // subscription is stored and skipped (created_at has one-second resolution, so equal = apply).
@@ -617,6 +654,38 @@ async function applyEvent(
       foundingPrice: sub.variant === "founding" && org.isFounding && org.lapsedAt === null && !orgSet.foundingLapsedAt,
     },
   };
+}
+
+/** Events that prove a subscription was authorised (the customer finished Checkout). */
+const AUTHORISED_EVENTS = new Set([
+  "subscription.authenticated",
+  "subscription.activated",
+  "subscription.charged",
+  "subscription.pending",
+  "subscription.halted",
+  "subscription.resumed",
+]);
+
+/**
+ * A switch's founding subscription takes over the org's row when an event proves it was
+ * authorised and its notes name this org and the row's subscription as `switch_from`, on the
+ * founding plan. An abandoned attempt (never authorised) never takes over, even if it expires.
+ */
+function adoptsSwitch(
+  eventType: string,
+  entity: RazorpaySubscription,
+  currentId: string,
+  orgId: string,
+  planIdFounding: string | undefined,
+): boolean {
+  const notes = entity.notes && !Array.isArray(entity.notes) ? entity.notes : {};
+  return (
+    AUTHORISED_EVENTS.has(eventType) &&
+    !!planIdFounding &&
+    entity.plan_id === planIdFounding &&
+    notes.org_id === orgId &&
+    notes.switch_from === currentId
+  );
 }
 
 /** The org: `notes.org_id` when it names an org, else the row holding this subscription id. */

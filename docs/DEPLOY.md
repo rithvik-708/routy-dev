@@ -186,7 +186,7 @@ RAZORPAY_KEY_ID=rzp_test_… RAZORPAY_PLAN_ID_LIST=plan_… RAZORPAY_PLAN_ID_FOU
 
 - [ ] **Flash Checkout is on** in the Razorpay dashboard. Subscriptions need it, per Razorpay's docs.
 - [ ] **No upfront charge during the trial (most important).** On `/billing`, subscribe while the trial has days left: the subscription is created with `start_at` = trial end. In the Razorpay dashboard, look at the payment Checkout takes. It must be only the small card-authorisation amount, refunded, and **never ₹14,999**. If Razorpay charges the full amount upfront, **stop**: it breaks "no card, no charge during the trial", and billing must change before going live.
-- [ ] **Content-Security-Policy for Checkout.** Don't guess Razorpay's addresses. Build and start with the policy in report-only mode on `/billing`:
+- [ ] **Content-Security-Policy for Checkout.** Don't guess Razorpay's addresses. Build and start with the policy in report-only mode (every page reports instead of blocking; only framing stays blocked):
   ```sh
   ROUTY_CSP_REPORT_ONLY=1 pnpm --filter @routy/web build
   ROUTY_CSP_REPORT_ONLY=1 pnpm --filter @routy/web start

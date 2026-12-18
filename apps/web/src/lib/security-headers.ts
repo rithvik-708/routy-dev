@@ -2,9 +2,11 @@
  * Security headers (spec 2.1) for next.config. Pure, so the rules are unit-tested.
  *
  * `ROUTY_CSP_REPORT_ONLY=1` (set at build and at runtime, for the Razorpay test-mode run only):
- * on /billing the full policy is sent as Content-Security-Policy-Report-Only with reports to
+ * the full policy is sent as Content-Security-Policy-Report-Only with reports to
  * /api/csp-report, and only `frame-ancestors 'none'` is enforced, so Checkout can load whatever
- * it needs and every address it uses is reported. Allow exactly those, then build without it.
+ * it needs and every address it uses is reported. Every path, not just /billing: a client-side
+ * navigation to /billing keeps the policy of the page it started on. Allow exactly the
+ * reported addresses, then build without the flag.
  */
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -58,7 +60,7 @@ export function securityHeaderRules(env: Env): HeaderRule[] {
   if (cspReportOnly(env)) {
     // A later rule's header with the same key overrides the earlier one (Next.js headers()).
     rules.push({
-      source: "/billing",
+      source: "/:path*",
       headers: [
         { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
         { key: "Content-Security-Policy-Report-Only", value: `${csp}; report-uri ${CSP_REPORT_PATH}` },
