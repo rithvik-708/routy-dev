@@ -111,7 +111,7 @@ Rollback: `gcloud run services update-traffic routy-web --to-revisions <previous
 
 ## Scheduler jobs and uptime checks (once)
 
-**Daily cron (2.11)** `POST {APP_ORIGIN}/api/cron/daily` at 03:30 UTC (09:00 IST). It deletes device codes expired over a day ago, marks expired CLI tokens and erases credentials of projects deleted over 30 days ago (C14). Billing (DB-9) and emails (DB-11) add their tasks to the same endpoint.
+**Daily cron (2.11)** `POST {APP_ORIGIN}/api/cron/daily` at 03:30 UTC (09:00 IST). It deletes device codes expired over a day ago, marks expired CLI tokens, erases credentials of projects deleted over 30 days ago (C14) and lapses the founding price of an org whose payment stayed failed past its grace (2.10.4). The emails (DB-11) add their tasks to the same endpoint.
 
 ```sh
 gcloud scheduler jobs create http routy-daily --project $PROJECT_ID --location $REGION \
@@ -154,11 +154,43 @@ Fixed until then (spec 2.17):
 
 ## Razorpay
 
-Comes with DB-9 (#20; account setup in #19). Two plans in the dashboard:
-- "Routy Pro": monthly, interval 1, ₹14,999 (1499900 paise);
-- "Routy Pro (founding)": monthly, ₹9,999 (999900 paise).
+Billing is built (DB-9, #20); the account setup is #19. Until all five `RAZORPAY_*` variables are set, `/billing` says "Billing isn't available yet" and the webhook rejects every call. Nothing else changes.
 
-Add the webhook `{APP_ORIGIN}/api/webhooks/razorpay` with a secret and the events `subscription.authenticated, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed, subscription.resumed, subscription.paused, payment.failed`. Use test-mode keys first. Switch to live keys only after a full test-mode run of subscribe → charge → cancel.
+**1. Plans** (Razorpay dashboard → Subscriptions → Plans), in test mode first:
+- "Routy Pro": monthly, interval 1, ₹14,999 (1499900 paise);
+- "Routy Pro (founding)": monthly, interval 1, ₹9,999 (999900 paise).
+
+Copy the two plan ids (`plan_…`) into `RAZORPAY_PLAN_ID_LIST` and `RAZORPAY_PLAN_ID_FOUNDING`.
+
+**2. Webhook** (Account & Settings → Webhooks): URL `{APP_ORIGIN}/api/webhooks/razorpay`, a long random secret (`openssl rand -hex 32`) and these events:
+`subscription.authenticated, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed, subscription.resumed, subscription.paused, payment.failed`.
+The secret goes in `routy-razorpay-webhook-secret`. Razorpay retries a failed delivery for 24 hours and then **disables the webhook**, so watch for 5xx on that path in Cloud Run's logs. Every delivery is stored in `control.billing_events` (with `error` when it couldn't be applied).
+
+**3. Keys** (Account & Settings → API keys): the key id goes in `RAZORPAY_KEY_ID` (plain env) and the secret in `routy-razorpay-key-secret`. Subscriptions need **Flash Checkout** enabled in the dashboard, per Razorpay's docs.
+
+**4. Secrets and redeploy:**
+
+```sh
+read -rs -p "Razorpay key secret: " V && printf '%s' "$V" | gcloud secrets create routy-razorpay-key-secret --data-file=- --project $PROJECT_ID
+read -rs -p "Webhook secret: " V && printf '%s' "$V" | gcloud secrets create routy-razorpay-webhook-secret --data-file=- --project $PROJECT_ID
+unset V
+for s in routy-razorpay-key-secret routy-razorpay-webhook-secret; do
+  gcloud secrets add-iam-policy-binding $s --project $PROJECT_ID \
+    --member serviceAccount:routy-web@$PROJECT_ID.iam.gserviceaccount.com --role roles/secretmanager.secretAccessor
+done
+RAZORPAY_KEY_ID=rzp_test_… RAZORPAY_PLAN_ID_LIST=plan_… RAZORPAY_PLAN_ID_FOUNDING=plan_… ./scripts/deploy-cloudrun.sh
+```
+
+**5. Test-mode run, before any live key** (the done-when of #20): as a test org owner, open `/billing` → Subscribe → pay with a Razorpay test card → "You're subscribed". Then check, in order:
+- `control.billing_subscriptions.status` goes `created` → `authenticated` → `active` (the `subscription.activated` / `subscription.charged` webhooks), and `/admin` shows the org on `pro`;
+- Cancel on `/billing` → the banner "Pro ends on {date}." → after the cycle (or by cancelling immediately in the Razorpay dashboard) the `subscription.cancelled` webhook moves the org to `free` with grace until the paid-until date;
+- `control.billing_events` has every event with `processed_at` set and no `error`.
+
+Locally, Razorpay can't reach `127.0.0.1`: use a tunnel you trust for the webhook URL, or resend events from the dashboard once the app is deployed.
+
+**6. Live mode:** the same two plans and the same webhook in live mode, then replace the three ids and both secrets with live values (`gcloud secrets versions add …`) and redeploy.
+
+**Founding invites:** create a code on `/admin` and send the founder `{APP_ORIGIN}/invite/{code}`. The owner of their org accepts it with one click; the cap of 5 counts every org ever marked founding. The daily cron lapses a founding org whose payment stayed failed after the 7-day grace.
 
 ## Publishing the CLI
 

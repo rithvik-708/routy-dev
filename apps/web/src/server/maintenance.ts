@@ -1,12 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/db/types";
+import { writeAudit } from "./audit";
 import { notifyControl } from "./notify";
 
 /**
  * The daily cron (spec 2.11), called by Cloud Scheduler at 03:30 UTC with `x-cron-secret`.
- * Every task is idempotent: running it twice, or a day late, does no harm. The founding lapse
- * (2.10.4) arrives with DB-9 and the trial emails (2.16) with DB-11.
+ * Every task is idempotent: running it twice, or a day late, does no harm. The trial emails
+ * (2.16) arrive with DB-11.
  */
 
 /** Constant-time comparison of the `x-cron-secret` header with CRON_SECRET (unset = refuse). */
@@ -20,6 +21,7 @@ export interface MaintenanceResult {
   device_codes_deleted: number;
   cli_tokens_marked: number;
   credentials_erased: number;
+  founding_lapsed: number;
 }
 
 export async function runDailyMaintenance(db: Db): Promise<MaintenanceResult> {
@@ -67,9 +69,45 @@ export async function runDailyMaintenance(db: Db): Promise<MaintenanceResult> {
     return rows.length;
   });
 
+  const lapsed = await lapseFoundingAfterHalt(db);
+
   return {
     device_codes_deleted: devices.count ?? 0,
     cli_tokens_marked: tokens.count ?? 0,
     credentials_erased: erased,
+    founding_lapsed: lapsed,
   };
+}
+
+/**
+ * 2.10.4: a founding org whose subscription was halted and whose 7-day grace ended without a
+ * reactivation loses the founding price (`founding_lapsed_at = now()`).
+ */
+export async function lapseFoundingAfterHalt(db: Db): Promise<number> {
+  return db.transaction(async (tx) => {
+    const rows = await tx.execute<{ id: string; sub: string }>(sql`
+      update control.orgs o
+         set founding_lapsed_at = now()
+        from control.billing_subscriptions s
+       where s.org_id = o.id
+         and s.status = 'halted'
+         and o.is_founding
+         and o.founding_lapsed_at is null
+         and o.plan_grace_until is not null
+         and o.plan_grace_until <= now()
+   returning o.id, s.razorpay_subscription_id as sub`);
+    for (const r of rows) {
+      await notifyControl(tx, { type: "plan_changed", org_id: r.id });
+      await writeAudit(tx, {
+        orgId: r.id,
+        userId: null,
+        actor: "system",
+        action: "billing.status_changed",
+        targetType: "subscription",
+        targetId: r.sub,
+        details: { founding_lapsed: true, reason: "halted, grace ended" },
+      });
+    }
+    return rows.length;
+  });
 }

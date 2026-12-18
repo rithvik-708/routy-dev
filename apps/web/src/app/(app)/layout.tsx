@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Toaster } from "sonner";
 import { ContractBanner } from "@/components/app/ContractBanner";
+import { PlanBanner } from "@/components/app/PlanBanner";
 import { ProjectSwitcher } from "@/components/app/ProjectSwitcher";
 import { UserMenu } from "@/components/app/UserMenu";
 import { NotificationBell, UsageAlerts, UsageBanner } from "@/components/app/UsageNotifications";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { LogoMark } from "@/components/ui/Logo";
 import { getDb } from "@/db/client";
+import { planBanner } from "@/lib/plan-banner";
 import { isAdminEmail, requirePageAccess } from "@/server/access";
+import { getBillingState } from "@/server/billing-service";
 import { listOrgProjects } from "@/server/projects";
 
 export const metadata: Metadata = { robots: { index: false } };
@@ -16,7 +19,8 @@ export const metadata: Metadata = { robots: { index: false } };
 /** The signed-in app shell (2.5): top bar, plan-banner slot, then the page. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const access = await requirePageAccess({ role: "member" }, "/projects");
-  const projects = await listOrgProjects(getDb(), access.org.id);
+  const [projects, billing] = await Promise.all([listOrgProjects(getDb(), access.org.id), getBillingState(getDb(), access.org.id)]);
+  const banner = planBanner({ ...billing.org, subscription: billing.subscription }, new Date());
   const notified = projects.map(({ id, slug, name }) => ({ id, slug, name }));
 
   return (
@@ -37,9 +41,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           </div>
         </header>
-        {/* Plan / trial banners (DB-9) and usage banners (2.9) render here, above every page. */}
+        {/* Plan / trial banners (2.10.5) and usage banners (2.9) render here, above every page. */}
         <div id="plan-banner">
           {isAdminEmail(access.user.email) && <ContractBanner />}
+          <PlanBanner banner={banner} />
           <UsageBanner projects={notified} userId={access.user.id} />
         </div>
         <UsageAlerts projects={notified} userId={access.user.id} />
