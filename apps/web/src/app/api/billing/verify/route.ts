@@ -5,6 +5,7 @@ import { apiError, rejectCrossSite, withAccess } from "@/server/api";
 import { NO_STORE, billingConfigOr503, billingErrorResponse } from "@/server/billing-api";
 import { verifyCheckout } from "@/server/billing-service";
 import { UserError } from "@/server/errors";
+import { httpRazorpayClient } from "@/server/razorpay";
 
 const ID = z.string().regex(/^[A-Za-z0-9_]{1,64}$/);
 const bodySchema = z.object({
@@ -23,12 +24,19 @@ export async function POST(request: Request) {
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return apiError(400, "bad_request", "Send the three razorpay_* fields from Checkout.");
     try {
-      const r = await verifyCheckout(getDb(), cfg.keySecret, { orgId: org.id, userId: user.id }, {
-        paymentId: parsed.data.razorpay_payment_id,
-        subscriptionId: parsed.data.razorpay_subscription_id,
-        signature: parsed.data.razorpay_signature,
-      });
-      return NextResponse.json({ ok: true, starts_at: r.startsAt.toISOString() }, { headers: NO_STORE });
+      const r = await verifyCheckout(
+        getDb(),
+        cfg.keySecret,
+        { orgId: org.id, userId: user.id },
+        {
+          paymentId: parsed.data.razorpay_payment_id,
+          subscriptionId: parsed.data.razorpay_subscription_id,
+          signature: parsed.data.razorpay_signature,
+        },
+        new Date(),
+        { rz: httpRazorpayClient(cfg), planIdFounding: cfg.planIdFounding },
+      );
+      return NextResponse.json({ ok: true, starts_at: r.startsAt.toISOString(), switched: r.switched }, { headers: NO_STORE });
     } catch (e) {
       if (e instanceof UserError && e.code === "bad_signature") {
         console.warn(`billing verify: signature check failed for org ${org.id}`);

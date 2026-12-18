@@ -187,8 +187,13 @@ export function proStartsAt(state: Pick<BillingState, "org" | "subscription">, n
 
 /**
  * POST /api/billing/verify (2.10.3 step 4). The signature is checked against the subscription
- * id stored for this org, never the one the browser sent. OK → `created` becomes
+ * id stored for this org, never trusting the one the browser sent. OK → `created` becomes
  * `authenticated`; activation comes from the webhook.
+ *
+ * Switching to the founding price: the new subscription isn't stored yet, so its id is
+ * accepted only after the signature checks out *and* Razorpay confirms it is ours: notes name
+ * this org and the stored subscription as `switch_from`, on the founding plan. Then the row
+ * moves to the new subscription.
  */
 export async function verifyCheckout(
   db: Db,
@@ -196,16 +201,21 @@ export async function verifyCheckout(
   who: Actor,
   p: { paymentId: string; subscriptionId: string; signature: string },
   now = new Date(),
-): Promise<{ startsAt: Date }> {
+  sw?: { rz: RazorpayClient; planIdFounding: string },
+): Promise<{ startsAt: Date; switched: boolean }> {
+  const bad = () => new UserError("bad_signature", "We couldn't confirm this payment. If you were charged, email us.");
+  const current = (await getBillingState(db, who.orgId)).subscription;
+  if (current && current.razorpaySubscriptionId !== p.subscriptionId) {
+    if (!sw || !checkoutSignatureValid(keySecret, p.paymentId, p.subscriptionId, p.signature)) throw bad();
+    return verifySwitch(db, sw, who, p.subscriptionId, current.razorpaySubscriptionId, now);
+  }
   return db.transaction(async (tx) => {
     const [sub] = await tx
       .select({ id: billingSubscriptions.razorpaySubscriptionId, status: billingSubscriptions.status })
       .from(billingSubscriptions)
       .where(eq(billingSubscriptions.orgId, who.orgId))
       .for("update");
-    if (!sub || sub.id !== p.subscriptionId || !checkoutSignatureValid(keySecret, p.paymentId, sub.id, p.signature)) {
-      throw new UserError("bad_signature", "We couldn't confirm this payment. If you were charged, email us.");
-    }
+    if (!sub || sub.id !== p.subscriptionId || !checkoutSignatureValid(keySecret, p.paymentId, sub.id, p.signature)) throw bad();
     if (sub.status === "created") {
       await tx
         .update(billingSubscriptions)
@@ -221,8 +231,133 @@ export async function verifyCheckout(
         details: { source: "checkout", from: "created", to: "authenticated" },
       });
     }
-    return { startsAt: proStartsAt(await getBillingState(tx, who.orgId), now) };
+    return { startsAt: proStartsAt(await getBillingState(tx, who.orgId), now), switched: false };
   });
+}
+
+async function verifySwitch(
+  db: Db,
+  sw: { rz: RazorpayClient; planIdFounding: string },
+  who: Actor,
+  newId: string,
+  oldId: string,
+  now: Date,
+): Promise<{ startsAt: Date; switched: boolean }> {
+  const bad = () => new UserError("bad_signature", "We couldn't confirm this payment. If you were charged, email us.");
+  const remote = await sw.rz.fetchSubscription(newId);
+  const notes = remote.notes && !Array.isArray(remote.notes) ? remote.notes : {};
+  const ours =
+    remote.id === newId &&
+    notes.org_id === who.orgId &&
+    notes.switch_from === oldId &&
+    remote.plan_id === sw.planIdFounding &&
+    (remote.status === "authenticated" || remote.status === "active");
+  if (!ours) throw bad();
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ id: billingSubscriptions.razorpaySubscriptionId })
+      .from(billingSubscriptions)
+      .where(eq(billingSubscriptions.orgId, who.orgId))
+      .for("update");
+    if (!row || row.id !== oldId) throw bad();
+    await tx
+      .update(billingSubscriptions)
+      .set({
+        razorpaySubscriptionId: newId,
+        razorpayPlanId: sw.planIdFounding,
+        variant: "founding",
+        status: "authenticated",
+        currentStart: null,
+        currentEnd: null,
+        cancelAtCycleEnd: false,
+        shortUrl: remote.short_url ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(billingSubscriptions.orgId, who.orgId));
+    await writeAudit(tx, {
+      orgId: who.orgId,
+      userId: who.userId,
+      actor: "user",
+      action: "billing.status_changed",
+      targetType: "subscription",
+      targetId: newId,
+      details: { source: "checkout", switch_from: oldId, to: "authenticated", variant: "founding" },
+    });
+    return { startsAt: fromEpoch(remote.start_at) ?? now, switched: true };
+  });
+}
+
+/**
+ * A founding org (price not lapsed) still on a list-price subscription that is `active` or
+ * `authenticated` can switch: the list one ends (at its cycle end, or now before the first
+ * cycle) and a founding one starts that day. Pro stays on throughout (Emperor, 2026-12-18).
+ */
+export function switchToFoundingStart(state: Pick<BillingState, "org" | "subscription">, now: Date): number | null {
+  const sub = state.subscription;
+  if (!foundingPriceApplies(state.org) || !sub || sub.variant !== "list") return null;
+  if (sub.status === "active") {
+    return sub.currentEnd && sub.currentEnd.getTime() - now.getTime() > HOUR_MS ? Math.floor(sub.currentEnd.getTime() / 1000) : null;
+  }
+  if (sub.status === "authenticated") return subscriptionStartAt(state.org.trialEndsAt, now) ?? null;
+  return null;
+}
+
+/**
+ * POST /api/billing/switch: cancel the list-price subscription (cycle end; now if it hasn't
+ * started) unless that's already requested, then create the founding one starting when the
+ * old one ends. The browser opens Checkout for it; verify moves the row over. Abandoning
+ * Checkout leaves the old one ending as cancelled; running this again resumes.
+ */
+export async function switchToFounding(
+  db: Db,
+  rz: RazorpayClient,
+  cfg: Pick<RazorpayConfig, "keyId" | "planIdFounding">,
+  who: Actor,
+  now = new Date(),
+): Promise<{ subscriptionId: string; keyId: string; startsAt: Date }> {
+  const state = await getBillingState(db, who.orgId);
+  const startAt = switchToFoundingStart(state, now);
+  const old = state.subscription;
+  if (startAt === null || !old) {
+    throw new UserError("cannot_switch", "There's no list-price subscription to switch. Subscribe at the founding price instead.");
+  }
+  if (!old.cancelAtCycleEnd) {
+    const atCycleEnd = old.status === "active";
+    await rz.cancelSubscription(old.razorpaySubscriptionId, atCycleEnd);
+    await db.transaction(async (tx) => {
+      await tx
+        .update(billingSubscriptions)
+        .set({ cancelAtCycleEnd: true, updatedAt: new Date() })
+        .where(eq(billingSubscriptions.orgId, who.orgId));
+      await writeAudit(tx, {
+        orgId: who.orgId,
+        userId: who.userId,
+        actor: "user",
+        action: "billing.cancel_requested",
+        targetType: "subscription",
+        targetId: old.razorpaySubscriptionId,
+        details: { at_cycle_end: atCycleEnd, status: old.status, reason: "switch_to_founding" },
+      });
+    });
+  }
+  const created = await rz.createSubscription({
+    planId: cfg.planIdFounding,
+    orgId: who.orgId,
+    startAt,
+    switchFrom: old.razorpaySubscriptionId,
+  });
+  await db.transaction((tx) =>
+    writeAudit(tx, {
+      orgId: who.orgId,
+      userId: who.userId,
+      actor: "user",
+      action: "billing.subscription_created",
+      targetType: "subscription",
+      targetId: created.id,
+      details: { variant: "founding", plan_id: cfg.planIdFounding, start_at: startAt, switch_from: old.razorpaySubscriptionId },
+    }),
+  );
+  return { subscriptionId: created.id, keyId: cfg.keyId, startsAt: new Date(startAt * 1000) };
 }
 
 /** What cancelling does: at the cycle end, or now (no cycle yet, or payments stopped). */
@@ -440,7 +575,9 @@ async function applyEvent(
       t.grace === "clear" ? null : t.grace === "halted" ? new Date(now.getTime() + HALTED_GRACE_DAYS * DAY_MS) : t.grace === "current_end" ? currentEnd : undefined;
     if (grace !== undefined && grace?.getTime() !== org.grace?.getTime()) orgSet.planGraceUntil = grace;
   }
-  if (t.lapseFounding && org.isFounding && org.lapsedAt === null) orgSet.foundingLapsedAt = now;
+  // The founding price ends only with the founding subscription itself (Emperor, 2026-12-18):
+  // cancelling a list-price one (e.g. when switching) keeps it.
+  if (t.lapseFounding && sub.variant === "founding" && org.isFounding && org.lapsedAt === null) orgSet.foundingLapsedAt = now;
   const orgChanged = Object.keys(orgSet).length > 0;
   if (orgChanged) {
     await tx.update(orgs).set(orgSet).where(eq(orgs.id, orgId));
@@ -477,6 +614,7 @@ async function applyEvent(
       graceUntil: grace,
       currentEnd,
       shortUrl: entity.short_url ?? sub.shortUrl,
+      foundingPrice: sub.variant === "founding" && org.isFounding && org.lapsedAt === null && !orgSet.foundingLapsedAt,
     },
   };
 }

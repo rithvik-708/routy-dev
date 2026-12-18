@@ -62,6 +62,7 @@ export interface RazorpaySubscription {
   short_url?: string | null;
   current_start?: number | null;
   current_end?: number | null;
+  start_at?: number | null;
   notes?: Record<string, unknown> | unknown[] | null;
 }
 
@@ -70,6 +71,8 @@ export interface CreateSubscriptionParams {
   orgId: string;
   /** Epoch seconds; omitted = start right after the authorisation payment. */
   startAt?: number;
+  /** Switching to the founding price: the subscription this one replaces (kept in notes). */
+  switchFrom?: string;
 }
 
 /** What billing needs from Razorpay. Injected, so tests and CI never call the real API. */
@@ -127,7 +130,7 @@ export function httpRazorpayClient(cfg: Pick<RazorpayConfig, "keyId" | "keySecre
         total_count: 120,
         quantity: 1,
         customer_notify: true,
-        notes: { org_id: p.orgId },
+        notes: p.switchFrom ? { org_id: p.orgId, switch_from: p.switchFrom } : { org_id: p.orgId },
         ...(p.startAt !== undefined ? { start_at: p.startAt } : {}),
       }),
     fetchSubscription: (id) => {

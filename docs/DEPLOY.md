@@ -182,16 +182,30 @@ done
 RAZORPAY_KEY_ID=rzp_test_… RAZORPAY_PLAN_ID_LIST=plan_… RAZORPAY_PLAN_ID_FOUNDING=plan_… ./scripts/deploy-cloudrun.sh
 ```
 
-**5. Test-mode run, before any live key** (the done-when of #20): as a test org owner, open `/billing` → Subscribe → pay with a Razorpay test card → "You're subscribed". Then check, in order:
-- `control.billing_subscriptions.status` goes `created` → `authenticated` → `active` (the `subscription.activated` / `subscription.charged` webhooks), and `/admin` shows the org on `pro`;
-- Cancel on `/billing` → the banner "Pro ends on {date}." → after the cycle (or by cancelling immediately in the Razorpay dashboard) the `subscription.cancelled` webhook moves the org to `free` with grace until the paid-until date;
-- `control.billing_events` has every event with `processed_at` set and no `error`.
+**5. Test-mode checklist. Every box must be ticked before any live key is created or deployed.** Run it locally with test keys (`.env.local`), as a test org owner on its trial:
+
+- [ ] **Flash Checkout is on** in the Razorpay dashboard. Subscriptions need it, per Razorpay's docs.
+- [ ] **No upfront charge during the trial (most important).** On `/billing`, subscribe while the trial has days left: the subscription is created with `start_at` = trial end. In the Razorpay dashboard, look at the payment Checkout takes. It must be only the small card-authorisation amount, refunded, and **never ₹14,999**. If Razorpay charges the full amount upfront, **stop**: it breaks "no card, no charge during the trial", and billing must change before going live.
+- [ ] **Content-Security-Policy for Checkout.** Don't guess Razorpay's addresses. Build and start with the policy in report-only mode on `/billing`:
+  ```sh
+  ROUTY_CSP_REPORT_ONLY=1 pnpm --filter @routy/web build
+  ROUTY_CSP_REPORT_ONLY=1 pnpm --filter @routy/web start
+  ```
+  Open `/billing`, go through Checkout with a test card, and collect every `csp-report: {directive} blocked {address}` line from the server log (the browser console shows the same). Add **exactly** those origins to the matching directives in `apps/web/src/lib/security-headers.ts`, rebuild **without** the flag, and run Checkout again: no CSP error in the console. Never deploy with `ROUTY_CSP_REPORT_ONLY=1`: `/api/csp-report` answers 404 without it.
+- [ ] **Subscribe → charge → cancel.**
+  - `control.billing_subscriptions.status` goes `created` → `authenticated` → `active` (webhooks `subscription.activated` / `subscription.charged`); `/admin` shows the org on `pro`; the owner gets the "subscription is active" email (if email is set up).
+  - Cancel on `/billing` → banner "Pro ends on {date}." → at the cycle end (or by cancelling now in the Razorpay dashboard), `subscription.cancelled` moves the org to `free` with grace until the paid-until date.
+  - `control.billing_events` has every event with `processed_at` set and no `error`.
+- [ ] **Cancelling after payments stop.** Get a test subscription to `halted` (a test card that fails renewals, or Razorpay's test tools), then click "Cancel subscription" on `/billing`. Razorpay must accept the cancel, and `subscription.cancelled` must arrive. If Razorpay refuses, **stop**: the cancel flow needs a fallback before going live.
+- [ ] **Founding switch.** On an org paying the list price, redeem a founding invite, then use "Switch to the founding price". The list subscription shows "cancel at cycle end" in Razorpay, the founding one is `authenticated` with `start_at` = that date, and `billing_subscriptions` holds the founding one after Checkout.
 
 Locally, Razorpay can't reach `127.0.0.1`: use a tunnel you trust for the webhook URL, or resend events from the dashboard once the app is deployed.
 
-**6. Live mode:** the same two plans and the same webhook in live mode, then replace the three ids and both secrets with live values (`gcloud secrets versions add …`) and redeploy.
+**6. Live mode:** only after every box above is ticked. Create the same two plans and the same webhook in live mode, then replace the three ids and both secrets with live values (`gcloud secrets versions add …`) and redeploy.
 
-**Founding invites:** create a code on `/admin` and send the founder `{APP_ORIGIN}/invite/{code}`. The owner of their org accepts it with one click; the cap of 5 counts every org ever marked founding. The daily cron lapses a founding org whose payment stayed failed after the 7-day grace.
+**Founding invites:** create a code on `/admin` and send the founder `{APP_ORIGIN}/invite/{code}`. The owner of their org accepts it with one click; the cap of 5 counts every org marked founding. An org already paying the list price switches on `/billing`: the list subscription ends at its cycle end and the founding one starts that day, so Pro never stops.
+
+The founding price ends only with the founding subscription itself: when it is cancelled, or when its payments stopped (`halted`) and the 7-day grace ended or was cleared on `/admin` (the daily cron, or the clear itself). Re-subscribing within the grace keeps it.
 
 ## Publishing the CLI
 
