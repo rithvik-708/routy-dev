@@ -57,6 +57,7 @@ export const config = {
     "/p/:path*",
     "/account/:path*",
     "/billing/:path*",
+    "/invite/:path*",
     "/admin/:path*",
     "/device/:path*",
     // Every API route except /api/health and /api/webhooks/*.

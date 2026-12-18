@@ -24,6 +24,10 @@ export const FREE_FEATURES = [
 /** Spec 2.4 (/pricing), verbatim. */
 export const FOUNDING_NOTE = "Founding price ₹9,999/month for life, for our first 5 startups, by invitation.";
 
+/** Spec 2.10.6, verbatim: the page after a founding invite is accepted. */
+export const FOUNDING_WELCOME =
+  "Welcome, founding partner. You'll pay ₹9,999/month for life while you're subscribed. Thank you for backing us early.";
+
 export function formatInr(amount: number): string {
   return `₹${amount.toLocaleString("en-IN")}`;
 }
