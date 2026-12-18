@@ -26,6 +26,8 @@ export interface BillingTransition {
   graceUntil: Date | null;
   currentEnd: Date | null;
   shortUrl: string | null;
+  /** On the founding price (founding subscription, not lapsed). */
+  foundingPrice: boolean;
 }
 
 /**
@@ -34,10 +36,11 @@ export interface BillingTransition {
  */
 export function billingEmailFor(t: BillingTransition, appOrigin: string) {
   if (t.from === t.to) return null;
-  if (t.to === "pending") return paymentFailedEmail({ appOrigin, halted: false, graceUntil: null, payUrl: t.shortUrl });
-  if (t.to === "halted") return paymentFailedEmail({ appOrigin, halted: true, graceUntil: t.graceUntil, payUrl: t.shortUrl });
+  const founding = t.foundingPrice;
+  if (t.to === "pending") return paymentFailedEmail({ appOrigin, halted: false, graceUntil: null, payUrl: t.shortUrl, founding });
+  if (t.to === "halted") return paymentFailedEmail({ appOrigin, halted: true, graceUntil: t.graceUntil, payUrl: t.shortUrl, founding });
   if (t.to === "active" && (t.from === "created" || t.from === "authenticated")) {
-    return subscriptionActiveEmail({ appOrigin, renewsOn: t.currentEnd });
+    return subscriptionActiveEmail({ appOrigin, renewsOn: t.currentEnd, founding });
   }
   return null;
 }

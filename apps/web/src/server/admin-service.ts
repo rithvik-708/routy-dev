@@ -36,6 +36,7 @@ export interface AdminOrg {
   isFounding: boolean;
   foundingLapsedAt: Date | null;
   subscriptionStatus: string | null;
+  subscriptionVariant: string | null;
   projects: AdminProject[];
 }
 
@@ -62,6 +63,7 @@ export async function listAdminOrgs(db: Db, opts: { search?: string; limit?: num
       isFounding: orgs.isFounding,
       foundingLapsedAt: orgs.foundingLapsedAt,
       subscriptionStatus: billingSubscriptions.status,
+      subscriptionVariant: billingSubscriptions.variant,
     })
     .from(orgs)
     .innerJoin(orgEffectivePlan, eq(orgEffectivePlan.orgId, orgs.id))

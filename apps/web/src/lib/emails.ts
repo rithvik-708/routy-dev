@@ -1,3 +1,4 @@
+import { PRICES_INR } from "@routy/shared";
 import { formatDay } from "./format";
 import { agentPrompt } from "./snippets";
 
@@ -11,6 +12,8 @@ export interface EmailContent {
   text: string;
   html: string;
 }
+
+const FOUNDING_PRICE = `₹${PRICES_INR.founding.toLocaleString("en-IN")}`;
 
 /** Spec 2.16, verbatim. */
 export const EMAIL_FOOTER = "You get this because you have a Routy account.";
@@ -49,6 +52,8 @@ export function welcomeEmail(o: { appOrigin: string; apiOrigin: string }): Email
     { p: "Welcome to Routy. Your org has a 14-day Pro trial; no card needed." },
     { p: "To route an app through Routy, create a key in your project and set these two variables. Keep your model names; nothing else changes." },
     { code: `OPENAI_BASE_URL=${o.apiOrigin}/v1\nOPENAI_API_KEY=<your Routy key>` },
+    { p: "Using the Anthropic SDK? Set these instead (no /v1 at the end: the SDK adds it):" },
+    { code: `ANTHROPIC_BASE_URL=${o.apiOrigin}\nANTHROPIC_API_KEY=<your Routy key>` },
     { p: "Or paste this into Claude Code, Cursor or Codex in your app's repo:" },
     { code: agentPrompt(o.appOrigin) },
     { link: { label: "Open your projects", href: `${o.appOrigin}/projects` } },
@@ -59,7 +64,7 @@ export function welcomeEmail(o: { appOrigin: string; apiOrigin: string }): Email
 export function trialEndingEmail(o: { appOrigin: string; endsAt: Date }): EmailContent {
   return render("Your Routy Pro trial ends in 4 days", [
     { p: `Your Pro trial ends on ${formatDay(o.endsAt.toISOString())}.` },
-    { p: "Subscribe to keep routing, 3 projects and 90-day history. If you don't, you move to Free: nothing breaks and your keys keep working." },
+    { p: "Subscribe to keep routing (when available), 3 projects and 90-day history. If you don't, you move to Free: nothing breaks and your keys keep working." },
     { link: { label: "Subscribe", href: `${o.appOrigin}/billing` } },
   ]);
 }
@@ -68,13 +73,20 @@ export function trialEndingEmail(o: { appOrigin: string; endsAt: Date }): EmailC
 export function trialEndedEmail(o: { appOrigin: string }): EmailContent {
   return render("Your Routy Pro trial has ended", [
     { p: "Your Pro trial has ended. You're on Free now; nothing broke, and your keys still work." },
-    { p: "Free includes 1 project, 5,000 analysed requests a day and 7 days of history. Pro brings back routing, 3 projects and 90-day history." },
+    { p: "Free includes 1 project, 5,000 analysed requests a day and 7 days of history. Pro brings back routing (when available), 3 projects and 90-day history." },
     { link: { label: "Subscribe to Pro", href: `${o.appOrigin}/billing` } },
   ]);
 }
 
 /** Webhook: the subscription went `pending` (Razorpay retrying) or `halted` (retries over). */
-export function paymentFailedEmail(o: { appOrigin: string; halted: boolean; graceUntil: Date | null; payUrl: string | null }): EmailContent {
+export function paymentFailedEmail(o: {
+  appOrigin: string;
+  halted: boolean;
+  graceUntil: Date | null;
+  payUrl: string | null;
+  /** On the founding price: warn that it ends with Pro. */
+  founding?: boolean;
+}): EmailContent {
   const blocks: Block[] = o.halted
     ? [
         { p: "Your Routy Pro payment failed and Razorpay has stopped retrying." },
@@ -85,14 +97,19 @@ export function paymentFailedEmail(o: { appOrigin: string; halted: boolean; grac
         },
       ]
     : [{ p: "Your Routy Pro payment failed. Razorpay will retry. Update your payment method so the next try goes through." }];
+  if (o.founding) blocks.push({ p: `If Pro ends, your founding price of ${FOUNDING_PRICE} ends with it.` });
   blocks.push({ link: { label: "Update payment method", href: o.payUrl ?? `${o.appOrigin}/billing` } });
   return render("Your Routy payment failed", blocks);
 }
 
 /** Webhook: the first activation of a subscription. */
-export function subscriptionActiveEmail(o: { appOrigin: string; renewsOn: Date | null }): EmailContent {
+export function subscriptionActiveEmail(o: { appOrigin: string; renewsOn: Date | null; founding?: boolean }): EmailContent {
   return render("Your Routy Pro subscription is active", [
-    { p: "Thanks for subscribing. Routy Pro is active for your org." },
+    {
+      p: o.founding
+        ? `Thanks for subscribing. Routy Pro is active for your org at your founding price of ${FOUNDING_PRICE}/month, for life.`
+        : "Thanks for subscribing. Routy Pro is active for your org.",
+    },
     ...(o.renewsOn ? [{ p: `It renews on ${formatDay(o.renewsOn.toISOString())}. You can cancel any time from the billing page.` }] : []),
     { link: { label: "Billing", href: `${o.appOrigin}/billing` } },
   ]);

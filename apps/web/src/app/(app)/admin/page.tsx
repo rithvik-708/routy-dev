@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminInvites, AdminOrgsTable, type AdminOrgView, ReencryptButton } from "@/components/app/AdminPanel";
 import { formatDayTime } from "@/lib/format";
-import { DB_LIMIT_MB, DB_WARN_MB, credentialsNotOnCurrentKey, databaseSizeBytes } from "@/server/admin-ops";
+import { DB_LIMIT_MB, DB_WARN_MB, clearingGraceEndsFounding, credentialsNotOnCurrentKey, databaseSizeBytes } from "@/server/admin-ops";
 import { lastBackup } from "@/server/backups";
 import { currentCredentialsKey } from "@/server/credentials-key";
 import { getDb } from "@/db/client";
@@ -59,6 +59,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       planGraceUntil: o.planGraceUntil?.toISOString() ?? null,
       founding: o.isFounding ? (o.foundingLapsedAt ? "lapsed" : "yes") : "no",
       subscriptionStatus: o.subscriptionStatus,
+      clearingGraceEndsFounding: clearingGraceEndsFounding(o),
       projects: o.projects,
       requestsToday: requests,
     };

@@ -132,7 +132,7 @@ export async function subscribe(
   const created = await rz.createSubscription({ planId, orgId: who.orgId, startAt });
 
   const result = await db.transaction(async (tx) => {
-    await tx.select({ id: orgs.id }).from(orgs).where(eq(orgs.id, who.orgId)).for("update");
+    await lockOrg(tx, who.orgId);
     const [again] = await tx
       .select({ id: billingSubscriptions.razorpaySubscriptionId, status: billingSubscriptions.status })
       .from(billingSubscriptions)
@@ -177,6 +177,15 @@ export async function subscribe(
   return { subscriptionId: result.subscriptionId, keyId: result.keyId, existing: result.existing };
 }
 
+/**
+ * Every billing transaction locks the org row first, then its subscription row, as the webhook
+ * does. Writing the subscription row first and then an audit row (whose foreign key share-locks
+ * the org) would deadlock against a webhook for the same org.
+ */
+async function lockOrg(tx: DbOrTx, orgId: string): Promise<void> {
+  await tx.select({ id: orgs.id }).from(orgs).where(eq(orgs.id, orgId)).for("update");
+}
+
 /** When Pro starts for a subscription just authorised: its cycle start, else the trial end, else now. */
 export function proStartsAt(state: Pick<BillingState, "org" | "subscription">, now: Date): Date {
   const cs = state.subscription?.currentStart;
@@ -187,8 +196,13 @@ export function proStartsAt(state: Pick<BillingState, "org" | "subscription">, n
 
 /**
  * POST /api/billing/verify (2.10.3 step 4). The signature is checked against the subscription
- * id stored for this org, never the one the browser sent. OK → `created` becomes
+ * id stored for this org, never trusting the one the browser sent. OK → `created` becomes
  * `authenticated`; activation comes from the webhook.
+ *
+ * Switching to the founding price: the new subscription isn't stored yet, so its id is
+ * accepted only after the signature checks out *and* Razorpay confirms it is ours: notes name
+ * this org and the stored subscription as `switch_from`, on the founding plan. Then the row
+ * moves to the new subscription.
  */
 export async function verifyCheckout(
   db: Db,
@@ -196,16 +210,22 @@ export async function verifyCheckout(
   who: Actor,
   p: { paymentId: string; subscriptionId: string; signature: string },
   now = new Date(),
-): Promise<{ startsAt: Date }> {
+  sw?: { rz: RazorpayClient; planIdFounding: string },
+): Promise<{ startsAt: Date; switched: boolean }> {
+  const bad = () => new UserError("bad_signature", "We couldn't confirm this payment. If you were charged, email us.");
+  const current = (await getBillingState(db, who.orgId)).subscription;
+  if (current && current.razorpaySubscriptionId !== p.subscriptionId) {
+    if (!sw || !checkoutSignatureValid(keySecret, p.paymentId, p.subscriptionId, p.signature)) throw bad();
+    return verifySwitch(db, sw, who, p.subscriptionId, current.razorpaySubscriptionId, now);
+  }
   return db.transaction(async (tx) => {
+    await lockOrg(tx, who.orgId);
     const [sub] = await tx
       .select({ id: billingSubscriptions.razorpaySubscriptionId, status: billingSubscriptions.status })
       .from(billingSubscriptions)
       .where(eq(billingSubscriptions.orgId, who.orgId))
       .for("update");
-    if (!sub || sub.id !== p.subscriptionId || !checkoutSignatureValid(keySecret, p.paymentId, sub.id, p.signature)) {
-      throw new UserError("bad_signature", "We couldn't confirm this payment. If you were charged, email us.");
-    }
+    if (!sub || sub.id !== p.subscriptionId || !checkoutSignatureValid(keySecret, p.paymentId, sub.id, p.signature)) throw bad();
     if (sub.status === "created") {
       await tx
         .update(billingSubscriptions)
@@ -221,8 +241,138 @@ export async function verifyCheckout(
         details: { source: "checkout", from: "created", to: "authenticated" },
       });
     }
-    return { startsAt: proStartsAt(await getBillingState(tx, who.orgId), now) };
+    return { startsAt: proStartsAt(await getBillingState(tx, who.orgId), now), switched: false };
   });
+}
+
+async function verifySwitch(
+  db: Db,
+  sw: { rz: RazorpayClient; planIdFounding: string },
+  who: Actor,
+  newId: string,
+  oldId: string,
+  now: Date,
+): Promise<{ startsAt: Date; switched: boolean }> {
+  const bad = () => new UserError("bad_signature", "We couldn't confirm this payment. If you were charged, email us.");
+  const remote = await sw.rz.fetchSubscription(newId);
+  const notes = remote.notes && !Array.isArray(remote.notes) ? remote.notes : {};
+  const ours =
+    remote.id === newId &&
+    notes.org_id === who.orgId &&
+    notes.switch_from === oldId &&
+    remote.plan_id === sw.planIdFounding &&
+    (remote.status === "authenticated" || remote.status === "active");
+  if (!ours) throw bad();
+  return db.transaction(async (tx) => {
+    await lockOrg(tx, who.orgId);
+    const [row] = await tx
+      .select({ id: billingSubscriptions.razorpaySubscriptionId, status: billingSubscriptions.status })
+      .from(billingSubscriptions)
+      .where(eq(billingSubscriptions.orgId, who.orgId))
+      .for("update");
+    // Already moved over by the webhook (adoption): nothing left to do.
+    if (row?.id === newId) return { startsAt: fromEpoch(remote.start_at) ?? now, switched: true };
+    if (!row || row.id !== oldId) throw bad();
+    await tx
+      .update(billingSubscriptions)
+      .set({
+        razorpaySubscriptionId: newId,
+        razorpayPlanId: sw.planIdFounding,
+        variant: "founding",
+        status: "authenticated",
+        // currentEnd stays: the list month is paid until then, so cancelling the founding
+        // subscription before it starts still keeps Pro (grace) until that date.
+        currentStart: null,
+        cancelAtCycleEnd: false,
+        shortUrl: remote.short_url ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(billingSubscriptions.orgId, who.orgId));
+    await writeAudit(tx, {
+      orgId: who.orgId,
+      userId: who.userId,
+      actor: "user",
+      action: "billing.status_changed",
+      targetType: "subscription",
+      targetId: newId,
+      details: { source: "checkout", switch_from: oldId, to: "authenticated", variant: "founding" },
+    });
+    return { startsAt: fromEpoch(remote.start_at) ?? now, switched: true };
+  });
+}
+
+/**
+ * A founding org (price not lapsed) still on a list-price subscription that is `active` or
+ * `authenticated` can switch: the list one ends (at its cycle end, or now before the first
+ * cycle) and a founding one starts that day. Pro stays on throughout (Emperor, 2026-12-18).
+ */
+export function switchToFoundingStart(state: Pick<BillingState, "org" | "subscription">, now: Date): number | null {
+  const sub = state.subscription;
+  if (!foundingPriceApplies(state.org) || !sub || sub.variant !== "list") return null;
+  if (sub.status === "active") {
+    return sub.currentEnd && sub.currentEnd.getTime() - now.getTime() > HOUR_MS ? Math.floor(sub.currentEnd.getTime() / 1000) : null;
+  }
+  if (sub.status === "authenticated") return subscriptionStartAt(state.org.trialEndsAt, now) ?? null;
+  return null;
+}
+
+/**
+ * POST /api/billing/switch: cancel the list-price subscription (cycle end; now if it hasn't
+ * started) unless that's already requested, then create the founding one starting when the
+ * old one ends. The browser opens Checkout for it; verify moves the row over. Abandoning
+ * Checkout leaves the old one ending as cancelled; running this again resumes.
+ */
+export async function switchToFounding(
+  db: Db,
+  rz: RazorpayClient,
+  cfg: Pick<RazorpayConfig, "keyId" | "planIdFounding">,
+  who: Actor,
+  now = new Date(),
+): Promise<{ subscriptionId: string; keyId: string; startsAt: Date }> {
+  const state = await getBillingState(db, who.orgId);
+  const startAt = switchToFoundingStart(state, now);
+  const old = state.subscription;
+  if (startAt === null || !old) {
+    throw new UserError("cannot_switch", "There's no list-price subscription to switch. Subscribe at the founding price instead.");
+  }
+  if (!old.cancelAtCycleEnd) {
+    const atCycleEnd = old.status === "active";
+    await rz.cancelSubscription(old.razorpaySubscriptionId, atCycleEnd);
+    await db.transaction(async (tx) => {
+      await lockOrg(tx, who.orgId);
+      await tx
+        .update(billingSubscriptions)
+        .set({ cancelAtCycleEnd: true, updatedAt: new Date() })
+        .where(eq(billingSubscriptions.orgId, who.orgId));
+      await writeAudit(tx, {
+        orgId: who.orgId,
+        userId: who.userId,
+        actor: "user",
+        action: "billing.cancel_requested",
+        targetType: "subscription",
+        targetId: old.razorpaySubscriptionId,
+        details: { at_cycle_end: atCycleEnd, status: old.status, reason: "switch_to_founding" },
+      });
+    });
+  }
+  const created = await rz.createSubscription({
+    planId: cfg.planIdFounding,
+    orgId: who.orgId,
+    startAt,
+    switchFrom: old.razorpaySubscriptionId,
+  });
+  await db.transaction((tx) =>
+    writeAudit(tx, {
+      orgId: who.orgId,
+      userId: who.userId,
+      actor: "user",
+      action: "billing.subscription_created",
+      targetType: "subscription",
+      targetId: created.id,
+      details: { variant: "founding", plan_id: cfg.planIdFounding, start_at: startAt, switch_from: old.razorpaySubscriptionId },
+    }),
+  );
+  return { subscriptionId: created.id, keyId: cfg.keyId, startsAt: new Date(startAt * 1000) };
 }
 
 /** What cancelling does: at the cycle end, or now (no cycle yet, or payments stopped). */
@@ -246,6 +396,7 @@ export async function requestCancel(db: Db, rz: RazorpayClient, who: Actor): Pro
   const atCycleEnd = mode === "cycle_end";
   await rz.cancelSubscription(sub.razorpaySubscriptionId, atCycleEnd);
   await db.transaction(async (tx) => {
+    await lockOrg(tx, who.orgId);
     await tx
       .update(billingSubscriptions)
       .set({ cancelAtCycleEnd: true, updatedAt: new Date() })
@@ -378,6 +529,8 @@ async function applyEvent(
 
   const orgId = await findOrg(tx, entity);
   if (!orgId) throw new PermanentWebhookError(`no org for subscription ${entity.id}`);
+  // Lock order, here and in every billing transaction: the org row, then its subscription row
+  // (see lockOrg).
   const [org] = await tx
     .select({ plan: orgs.plan, grace: orgs.planGraceUntil, isFounding: orgs.isFounding, lapsedAt: orgs.foundingLapsedAt })
     .from(orgs)
@@ -387,8 +540,27 @@ async function applyEvent(
   let [sub] = await tx.select().from(billingSubscriptions).where(eq(billingSubscriptions.orgId, orgId)).for("update");
 
   if (sub && sub.razorpaySubscriptionId !== entity.id) {
-    console.info(`razorpay webhook ${eventId}: ${eventType} for ${entity.id}, not the org's current subscription; skipped`);
-    return { outcome: "skipped" };
+    if (!adoptsSwitch(eventType, entity, sub.razorpaySubscriptionId, orgId, planIdFounding)) {
+      console.info(`razorpay webhook ${eventId}: ${eventType} for ${entity.id}, not the org's current subscription; skipped`);
+      return { outcome: "skipped" };
+    }
+    // A founding subscription replacing this one (switch), authorised but never confirmed by
+    // the browser (tab closed, or Razorpay was slow): move the row over as verify would.
+    [sub] = await tx
+      .update(billingSubscriptions)
+      .set({
+        razorpaySubscriptionId: entity.id,
+        razorpayPlanId: String(entity.plan_id),
+        variant: "founding",
+        status: "created",
+        currentStart: null,
+        cancelAtCycleEnd: false,
+        shortUrl: entity.short_url ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(billingSubscriptions.orgId, orgId))
+      .returning();
+    console.info(`razorpay webhook ${eventId}: adopted ${entity.id} (switch to founding)`);
   }
   // Razorpay doesn't promise delivery order. An event older than one already applied to this
   // subscription is stored and skipped (created_at has one-second resolution, so equal = apply).
@@ -440,7 +612,9 @@ async function applyEvent(
       t.grace === "clear" ? null : t.grace === "halted" ? new Date(now.getTime() + HALTED_GRACE_DAYS * DAY_MS) : t.grace === "current_end" ? currentEnd : undefined;
     if (grace !== undefined && grace?.getTime() !== org.grace?.getTime()) orgSet.planGraceUntil = grace;
   }
-  if (t.lapseFounding && org.isFounding && org.lapsedAt === null) orgSet.foundingLapsedAt = now;
+  // The founding price ends only with the founding subscription itself (Emperor, 2026-12-18):
+  // cancelling a list-price one (e.g. when switching) keeps it.
+  if (t.lapseFounding && sub.variant === "founding" && org.isFounding && org.lapsedAt === null) orgSet.foundingLapsedAt = now;
   const orgChanged = Object.keys(orgSet).length > 0;
   if (orgChanged) {
     await tx.update(orgs).set(orgSet).where(eq(orgs.id, orgId));
@@ -477,8 +651,41 @@ async function applyEvent(
       graceUntil: grace,
       currentEnd,
       shortUrl: entity.short_url ?? sub.shortUrl,
+      foundingPrice: sub.variant === "founding" && org.isFounding && org.lapsedAt === null && !orgSet.foundingLapsedAt,
     },
   };
+}
+
+/** Events that prove a subscription was authorised (the customer finished Checkout). */
+const AUTHORISED_EVENTS = new Set([
+  "subscription.authenticated",
+  "subscription.activated",
+  "subscription.charged",
+  "subscription.pending",
+  "subscription.halted",
+  "subscription.resumed",
+]);
+
+/**
+ * A switch's founding subscription takes over the org's row when an event proves it was
+ * authorised and its notes name this org and the row's subscription as `switch_from`, on the
+ * founding plan. An abandoned attempt (never authorised) never takes over, even if it expires.
+ */
+function adoptsSwitch(
+  eventType: string,
+  entity: RazorpaySubscription,
+  currentId: string,
+  orgId: string,
+  planIdFounding: string | undefined,
+): boolean {
+  const notes = entity.notes && !Array.isArray(entity.notes) ? entity.notes : {};
+  return (
+    AUTHORISED_EVENTS.has(eventType) &&
+    !!planIdFounding &&
+    entity.plan_id === planIdFounding &&
+    notes.org_id === orgId &&
+    notes.switch_from === currentId
+  );
 }
 
 /** The org: `notes.org_id` when it names an org, else the row holding this subscription id. */

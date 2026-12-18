@@ -28,17 +28,31 @@ describe("transactional emails (2.16)", () => {
     expect(w.text).toContain("OPENAI_API_KEY=<your Routy key>");
     expect(w.text).toContain("Follow https://app.routy.test/agent-setup.md exactly.");
     expect(w.html).toContain("OPENAI_API_KEY=&lt;your Routy key&gt;");
+    // Anthropic SDK users: base URL without /v1, the Routy key as ANTHROPIC_API_KEY.
+    expect(w.text).toContain("ANTHROPIC_BASE_URL=https://api.routy.test\nANTHROPIC_API_KEY=<your Routy key>");
+    expect(w.text).not.toContain("ANTHROPIC_BASE_URL=https://api.routy.test/v1");
     for (const e of all) expect(e.text).not.toMatch(/rty_/);
   });
 
   it("dates in IST; links to billing or the Razorpay page", () => {
     expect(all[1].text).toContain("Your Pro trial ends on 22 Dec 2026.");
+    // Routing is P2: the pricing page's wording, never "keep routing" on its own.
+    expect(all[1].text).toContain("keep routing (when available), 3 projects and 90-day history");
+    expect(all[2].text).toContain("Pro brings back routing (when available)");
     expect(all[2].text).toContain("Your Pro trial has ended. You're on Free now; nothing broke, and your keys still work.");
     expect(all[3].text).toContain("Razorpay will retry.");
     expect(all[3].html).toContain('href="https://rzp.io/i/x"');
     expect(all[4].text).toContain("Pro stays on until 25 Dec 2026.");
     expect(all[4].text).toContain("https://app.routy.test/billing");
     expect(all[5].text).toContain("It renews on 18 Jan 2027.");
+    expect(all[5].text).not.toContain("founding");
+    expect(subscriptionActiveEmail({ appOrigin: APP, renewsOn: null, founding: true }).text).toContain(
+      "Routy Pro is active for your org at your founding price of ₹9,999/month, for life.",
+    );
+    expect(all[4].text).not.toContain("founding price");
+    expect(paymentFailedEmail({ appOrigin: APP, halted: true, graceUntil: null, payUrl: null, founding: true }).text).toContain(
+      "If Pro ends, your founding price of ₹9,999 ends with it.",
+    );
   });
 
   it("escapes HTML", () => {

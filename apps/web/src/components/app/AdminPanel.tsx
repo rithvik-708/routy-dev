@@ -29,6 +29,8 @@ export interface AdminOrgView {
   planGraceUntil: string | null;
   founding: "yes" | "lapsed" | "no";
   subscriptionStatus: string | null;
+  /** Payments stopped on the founding subscription: clearing grace ends the founding price. */
+  clearingGraceEndsFounding: boolean;
   projects: { id: string; name: string; slug: string; dailyRequestLimit: number | null }[];
   /** null = unknown (gateway unavailable, or not in C12 #8's top 200). */
   requestsToday: number | null;
@@ -221,6 +223,11 @@ function GraceAndFounding({ org }: { org: AdminOrgView }) {
       <div className="grid gap-2">
         <h3 className="text-sm font-semibold">Payment grace</h3>
         <p className={helpClass}>{org.planGraceUntil ? `Grace until ${formatDayTime(org.planGraceUntil)}.` : "No grace period."}</p>
+        {org.planGraceUntil && org.clearingGraceEndsFounding && (
+          <p role="note" className="text-sm text-amber">
+            Payments have stopped on the founding subscription: this also ends the founding price.
+          </p>
+        )}
         {org.planGraceUntil && (
           <div>
             <Button size="sm" disabled={grace.pending} onClick={() => grace.run(() => clearGraceAction({ orgId: org.id }), "Grace cleared.")}>

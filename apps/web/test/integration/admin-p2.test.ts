@@ -57,18 +57,45 @@ describe.skipIf(!URL_)("DB-10 P2 admin operations (database)", () => {
     await client?.end();
   });
 
-  it("clears grace: row, plan_changed, audited as admin.plan_changed with the field", async () => {
+  it("clears grace: row, plan_changed, audited as admin.grace_cleared", async () => {
     const { orgId } = await newOrg("grace");
     const until = new Date(Date.now() + 3 * 86_400_000);
     await db.update(schema.orgs).set({ planGraceUntil: until }).where(eq(schema.orgs.id, orgId));
-    expect(await clearGrace(db, admin, orgId)).toEqual({ changed: true });
+    expect(await clearGrace(db, admin, orgId)).toEqual({ changed: true, foundingLapsed: false });
     const [org] = await db.select({ g: schema.orgs.planGraceUntil }).from(schema.orgs).where(eq(schema.orgs.id, orgId));
     expect(org.g).toBeNull();
     expect(await waitFor((m) => m.type === "plan_changed" && m.org_id === orgId)).toHaveLength(1);
-    expect(await auditFor(orgId)).toEqual([
-      { action: "admin.plan_changed", details: { field: "plan_grace_until", from: until.toISOString(), to: null } },
-    ]);
-    expect(await clearGrace(db, admin, orgId)).toEqual({ changed: false });
+    expect(await auditFor(orgId)).toEqual([{ action: "admin.grace_cleared", details: { from: until.toISOString(), to: null } }]);
+    expect(await clearGrace(db, admin, orgId)).toEqual({ changed: false, foundingLapsed: false });
+  });
+
+  it("clearing grace while the founding subscription is halted ends the founding price; a list one doesn't", async () => {
+    const until = new Date(Date.now() + 3 * 86_400_000);
+    const lapses = await newOrg("grace-founding");
+    const keeps = await newOrg("grace-list");
+    for (const [o, variant] of [
+      [lapses, "founding"],
+      [keeps, "list"],
+    ] as const) {
+      await db.update(schema.orgs).set({ planGraceUntil: until, isFounding: true }).where(eq(schema.orgs.id, o.orgId));
+      await db.insert(schema.billingSubscriptions).values({
+        orgId: o.orgId,
+        razorpaySubscriptionId: `sub_g${randomUUID().replace(/-/g, "").slice(0, 12)}`,
+        razorpayPlanId: "p",
+        variant,
+        status: "halted",
+      });
+    }
+    expect(await clearGrace(db, admin, lapses.orgId)).toEqual({ changed: true, foundingLapsed: true });
+    expect(await clearGrace(db, admin, keeps.orgId)).toEqual({ changed: true, foundingLapsed: false });
+    const rows = await db
+      .select({ id: schema.orgs.id, lapsed: schema.orgs.foundingLapsedAt })
+      .from(schema.orgs)
+      .where(inArray(schema.orgs.id, [lapses.orgId, keeps.orgId]));
+    expect(rows.find((r) => r.id === lapses.orgId)?.lapsed).not.toBeNull();
+    expect(rows.find((r) => r.id === keeps.orgId)?.lapsed).toBeNull();
+    expect((await auditFor(lapses.orgId))[0].details).toMatchObject({ founding_lapsed: true });
+    await db.update(schema.orgs).set({ isFounding: false }).where(inArray(schema.orgs.id, [lapses.orgId, keeps.orgId]));
   });
 
   it("founding: concurrent marks never exceed the cap of 5; unmark frees a place", async () => {
@@ -103,7 +130,7 @@ describe.skipIf(!URL_)("DB-10 P2 admin operations (database)", () => {
     await db.update(schema.orgs).set({ planGraceUntil: new Date(Date.now() + 86_400_000) }).where(eq(schema.orgs.id, orgId));
     await clearGrace(db, admin, orgId);
     const rows = await listAudit(db, { orgId });
-    expect(rows.map((r) => r.action)).toEqual(["admin.plan_changed", "org.created"]);
+    expect(rows.map((r) => r.action)).toEqual(["admin.grace_cleared", "org.created"]);
     expect(await listAudit(db, { orgId, action: "org.created" })).toHaveLength(1);
     expect(await listAudit(db, { orgId, before: rows[0].id })).toHaveLength(1);
     expect((await listAudit(db, { orgId, action: "not.an.action" })).length).toBe(2); // unknown filter ignored

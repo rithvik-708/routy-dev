@@ -93,8 +93,9 @@ export async function runDailyMaintenance(
 }
 
 /**
- * 2.10.4: a founding org whose subscription was halted and whose 7-day grace ended without a
- * reactivation loses the founding price (`founding_lapsed_at = now()`).
+ * 2.10.4: a founding org whose founding subscription was halted and whose 7-day grace ended
+ * (or was cleared) without a reactivation loses the founding price (`founding_lapsed_at`).
+ * A halted list-price subscription keeps it (Emperor, 2026-12-18).
  */
 export async function lapseFoundingAfterHalt(db: Db): Promise<number> {
   return db.transaction(async (tx) => {
@@ -104,10 +105,10 @@ export async function lapseFoundingAfterHalt(db: Db): Promise<number> {
         from control.billing_subscriptions s
        where s.org_id = o.id
          and s.status = 'halted'
+         and s.variant = 'founding'
          and o.is_founding
          and o.founding_lapsed_at is null
-         and o.plan_grace_until is not null
-         and o.plan_grace_until <= now()
+         and (o.plan_grace_until is null or o.plan_grace_until <= now())
    returning o.id, s.razorpay_subscription_id as sub`);
     for (const r of rows) {
       await notifyControl(tx, { type: "plan_changed", org_id: r.id });
@@ -118,7 +119,7 @@ export async function lapseFoundingAfterHalt(db: Db): Promise<number> {
         action: "billing.status_changed",
         targetType: "subscription",
         targetId: r.sub,
-        details: { founding_lapsed: true, reason: "halted, grace ended" },
+        details: { founding_lapsed: true, reason: "halted, grace ended or cleared" },
       });
     }
     return rows.length;

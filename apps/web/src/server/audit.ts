@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = [
   "billing.status_changed",
   "billing.cancel_requested",
   "admin.plan_changed",
+  "admin.grace_cleared",
   "admin.trial_extended",
   "admin.limit_changed",
   "admin.founding_changed",

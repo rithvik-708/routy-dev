@@ -1,12 +1,12 @@
 import { PRICES_INR } from "@routy/shared";
 import type { Metadata } from "next";
-import { CancelSubscriptionButton, SubscribeButton } from "@/components/app/BillingActions";
+import { CancelSubscriptionButton, SubscribeButton, SwitchToFoundingButton } from "@/components/app/BillingActions";
 import { getDb } from "@/db/client";
 import { formatDay } from "@/lib/format";
 import { razorpayLink } from "@/lib/plan-banner";
 import { FREE_FEATURES, PRO_FEATURES, formatInr } from "@/lib/plans-copy";
 import { requirePageAccess } from "@/server/access";
-import { LIVE_STATUSES, cancelMode, foundingPriceApplies, getBillingState } from "@/server/billing-service";
+import { LIVE_STATUSES, cancelMode, foundingPriceApplies, getBillingState, switchToFoundingStart } from "@/server/billing-service";
 import { razorpayConfig } from "@/server/razorpay";
 
 export const metadata: Metadata = { title: "Billing" };
@@ -37,6 +37,7 @@ export default async function BillingPage() {
   const trialLeft = state.org.trialEndsAt && state.org.trialEndsAt > now ? state.org.trialEndsAt : null;
   const canSubscribe = !live && state.org.plan !== "enterprise";
   const mode = sub && sub.status !== "created" && !sub.cancelAtCycleEnd ? cancelMode(sub.status) : null;
+  const switchStart = switchToFoundingStart(state, now);
   const payLink = sub?.status === "pending" || sub?.status === "halted" ? razorpayLink(sub.shortUrl) : null;
 
   return (
@@ -54,7 +55,13 @@ export default async function BillingPage() {
             {formatDay(sub.currentEnd.toISOString())}
           </Row>
         )}
-        {founding && <Row label="Price">{`${price}/month, founding price, for life`}</Row>}
+        {founding && (
+          <Row label="Price">
+            {live?.variant === "list"
+              ? `${formatInr(PRICES_INR.pro)}/month now; switch below to your founding price of ${price}/month`
+              : `${price}/month, founding price, for life`}
+          </Row>
+        )}
       </dl>
 
       <section className="grid gap-4 sm:grid-cols-2" aria-label="Plans">
@@ -99,6 +106,14 @@ export default async function BillingPage() {
                 {`You won't be charged before your trial ends on ${formatDay(trialLeft.toISOString())}.`}
               </p>
             )}
+            {switchStart !== null && sub && (
+              <SwitchToFoundingButton
+                email={access.user.email}
+                startsOn={new Date(switchStart * 1000).toISOString()}
+                price={formatInr(PRICES_INR.founding)}
+                resume={sub.cancelAtCycleEnd}
+              />
+            )}
             {payLink && (
               <a className="w-fit text-sm text-sage underline" href={payLink} target="_blank" rel="noopener noreferrer">
                 Update payment method
@@ -106,8 +121,14 @@ export default async function BillingPage() {
             )}
             {sub && mode && (
               <CancelSubscriptionButton
-                ends={mode === "cycle_end" && sub.currentEnd ? sub.currentEnd.toISOString() : sub.status === "halted" ? "now" : "not_started"}
-                founding={founding}
+                ends={
+                  (mode === "cycle_end" || sub.status === "authenticated") && sub.currentEnd && sub.currentEnd > now
+                    ? sub.currentEnd.toISOString()
+                    : sub.status === "halted"
+                      ? "now"
+                      : "not_started"
+                }
+                founding={founding && sub.variant === "founding"}
               />
             )}
           </>

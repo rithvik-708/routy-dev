@@ -1,6 +1,6 @@
 import { FOUNDING_CAP, decryptCredential, encryptCredential } from "@routy/shared";
 import { and, desc, eq, lt, ne, notInArray, sql } from "drizzle-orm";
-import { auditLog, orgs, projects, providerCredentials, users } from "@/db/schema";
+import { auditLog, billingSubscriptions, orgs, projects, providerCredentials, users } from "@/db/schema";
 import type { Db, DbOrTx } from "@/db/types";
 import type { AdminContext } from "./admin-service";
 import { foundingPlacesUsed } from "./admin-service";
@@ -15,26 +15,51 @@ import { notifyControl } from "./notify";
  */
 
 /**
- * Clear `orgs.plan_grace_until` (the grace after a failed payment, 2.10.4). 2.14 has no action
- * string for it, so it is audited as `admin.plan_changed` with `field: "plan_grace_until"`.
+ * Clearing grace while the founding subscription's payments have stopped (`halted`) also ends
+ * the founding price (Emperor, 2026-12-18: "payments stopped and grace cleared or over").
  */
-export async function clearGrace(db: Db, admin: AdminContext, orgId: string): Promise<{ changed: boolean }> {
+export function clearingGraceEndsFounding(o: {
+  isFounding: boolean;
+  foundingLapsedAt: Date | null;
+  subscriptionStatus: string | null;
+  subscriptionVariant: string | null;
+}): boolean {
+  return o.isFounding && o.foundingLapsedAt === null && o.subscriptionStatus === "halted" && o.subscriptionVariant === "founding";
+}
+
+/**
+ * Clear `orgs.plan_grace_until` (the grace after a failed payment, 2.10.4), audited as
+ * `admin.grace_cleared`, with `plan_changed` so the gateway drops the grace's Pro at once.
+ */
+export async function clearGrace(db: Db, admin: AdminContext, orgId: string): Promise<{ changed: boolean; foundingLapsed: boolean }> {
   return db.transaction(async (tx) => {
-    const [org] = await tx.select({ grace: orgs.planGraceUntil }).from(orgs).where(eq(orgs.id, orgId)).for("update");
+    const [org] = await tx
+      .select({ grace: orgs.planGraceUntil, isFounding: orgs.isFounding, foundingLapsedAt: orgs.foundingLapsedAt })
+      .from(orgs)
+      .where(eq(orgs.id, orgId))
+      .for("update");
     if (!org) throw new UserError("not_found", "That org doesn't exist.");
-    if (org.grace === null) return { changed: false };
-    await tx.update(orgs).set({ planGraceUntil: null }).where(eq(orgs.id, orgId));
+    if (org.grace === null) return { changed: false, foundingLapsed: false };
+    const [sub] = await tx
+      .select({ status: billingSubscriptions.status, variant: billingSubscriptions.variant })
+      .from(billingSubscriptions)
+      .where(eq(billingSubscriptions.orgId, orgId));
+    const lapse = clearingGraceEndsFounding({ ...org, subscriptionStatus: sub?.status ?? null, subscriptionVariant: sub?.variant ?? null });
+    await tx
+      .update(orgs)
+      .set(lapse ? { planGraceUntil: null, foundingLapsedAt: new Date() } : { planGraceUntil: null })
+      .where(eq(orgs.id, orgId));
     await notifyControl(tx, { type: "plan_changed", org_id: orgId });
     await writeAudit(tx, {
       orgId,
       userId: admin.userId,
       actor: "admin",
-      action: "admin.plan_changed",
+      action: "admin.grace_cleared",
       targetType: "org",
       targetId: orgId,
-      details: { field: "plan_grace_until", from: org.grace.toISOString(), to: null },
+      details: { from: org.grace.toISOString(), to: null, ...(lapse ? { founding_lapsed: true } : {}) },
     });
-    return { changed: true };
+    return { changed: true, foundingLapsed: lapse };
   });
 }
 

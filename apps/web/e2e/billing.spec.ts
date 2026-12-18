@@ -19,8 +19,12 @@ test("the Razorpay webhook rejects unsigned calls (no secret configured)", async
   expect(r.headers()["content-type"]).toContain("application/json");
 });
 
+test("the CSP report endpoint is off outside the report-only test run", async ({ request }) => {
+  expect((await request.post("/api/csp-report", { data: { "csp-report": {} } })).status()).toBe(404);
+});
+
 test("billing APIs need a session", async ({ request }) => {
-  for (const path of ["/api/billing/subscribe", "/api/billing/verify", "/api/billing/cancel"]) {
+  for (const path of ["/api/billing/subscribe", "/api/billing/verify", "/api/billing/cancel", "/api/billing/switch"]) {
     expect((await request.post(path, { data: {}, headers: { origin: new URL(test.info().project.use.baseURL!).origin } })).status()).toBe(401);
   }
 });

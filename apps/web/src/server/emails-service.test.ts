@@ -10,6 +10,7 @@ const t = (from: BillingTransition["from"], to: BillingTransition["to"]): Billin
   graceUntil: null,
   currentEnd: null,
   shortUrl: null,
+  foundingPrice: false,
 });
 const subject = (x: BillingTransition) => billingEmailFor(x, "https://app.routy.test")?.subject ?? null;
 
@@ -25,6 +26,13 @@ describe("which webhook transitions send an email (2.16)", () => {
     expect(subject(t("pending", "active"))).toBeNull();
     expect(subject(t("halted", "active"))).toBeNull();
     expect(subject(t("active", "active"))).toBeNull();
+  });
+  it("founding orgs: warned the price ends with Pro; thanked at the founding price", () => {
+    const failed = billingEmailFor({ ...t("active", "halted"), foundingPrice: true }, "https://app.routy.test");
+    expect(failed?.text).toContain("If Pro ends, your founding price of ₹9,999 ends with it.");
+    expect(billingEmailFor(t("active", "halted"), "https://app.routy.test")?.text).not.toContain("founding");
+    const active = billingEmailFor({ ...t("authenticated", "active"), foundingPrice: true }, "https://app.routy.test");
+    expect(active?.text).toContain("at your founding price of ₹9,999/month, for life.");
   });
   it("nothing for the rest", () => {
     for (const to of ["authenticated", "cancelled", "completed", "expired"] as const) expect(subject(t("active", to))).toBeNull();

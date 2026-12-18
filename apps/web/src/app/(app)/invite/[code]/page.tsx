@@ -32,6 +32,7 @@ export default async function InvitePage({ params }: PageProps<"/invite/[code]">
         <>
           <h1 className="text-2xl font-bold tracking-tight">Welcome, founding partner</h1>
           <p className="text-paper">{FOUNDING_WELCOME}</p>
+          <p className="text-sm text-muted">Already subscribed at the list price? Switch on the billing page: Pro stays on, and the founding price starts with your next month.</p>
           <Button asChild variant="primary" size="md" className="w-fit">
             <Link href="/billing">Go to billing</Link>
           </Button>
