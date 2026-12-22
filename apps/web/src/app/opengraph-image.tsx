@@ -24,9 +24,9 @@ export default function OpengraphImage() {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div style={{ width: 48, height: 48, borderRadius: 12, border: "2px solid #8BBB91", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <div style={{ width: 16, height: 16, borderRadius: 16, background: "#8BBB91" }} />
-          </div>
+          <svg width={48} height={48} viewBox="0 0 256 256">
+            <path fill="#8BBB91" d="M112 32 A80 80 0 0 0 112 192 Z M144 64 A80 80 0 0 1 144 224 Z" />
+          </svg>
           <div style={{ fontSize: 40, fontWeight: 700, letterSpacing: -2 }}>routy</div>
           <div style={{ marginLeft: 24, fontSize: 18, color: "#84938D", letterSpacing: 3, textTransform: "uppercase" }}>
             LLM spend audit for startups
