@@ -1,17 +1,10 @@
 import { cn } from "@/lib/utils";
 
-/** Routy mark: one input node fanning out to three routes, one selected. */
+/** Routy mark: one whole split in two, the second half stepping down to the cheaper lane. */
 export function LogoMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" className={cn("size-7", className)} aria-hidden fill="none">
-      <rect x="0.5" y="0.5" width="31" height="31" rx="7.5" fill="#030707" stroke="rgba(139,187,145,0.35)" />
-      <path d="M16 7.5v6.5M16 14 9 23.5M16 14v9.5M16 14l7 9.5" stroke="#125450" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M16 7.5v6.5l7 9.5" stroke="#8BBB91" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="16" cy="7.5" r="2.2" fill="#F5F7F5" />
-      <circle cx="16" cy="14" r="2.4" fill="#29835E" stroke="#8BBB91" strokeWidth="0.8" />
-      <circle cx="9" cy="23.5" r="1.8" fill="#125450" />
-      <circle cx="16" cy="23.5" r="1.8" fill="#125450" />
-      <circle cx="23" cy="23.5" r="2.3" fill="#8BBB91" />
+    <svg viewBox="0 0 256 256" className={cn("size-7 text-sage", className)} aria-hidden>
+      <path fill="currentColor" d="M112 32 A80 80 0 0 0 112 192 Z M144 64 A80 80 0 0 1 144 224 Z" />
     </svg>
   );
 }
